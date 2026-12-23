@@ -84,7 +84,7 @@ work in both.
 | Switch tabs | `⌃Tab` / `⌃⇧Tab`, `⌘⇧]` / `⌘⇧[` |
 | Back and forward through the tabs you looked at, as in Slack | `⌃⌘←` / `⌃⌘→`, or the arrows left of the title above the terminal |
 | Move a tab or group to a new window | drag it onto the desktop, or right-click → *Move to New Window* |
-| New window, close tab, close window | `⌘N`, `⌘W`, `⌘⇧W` |
+| New window, close tab (and end its tmux session), close window | `⌘N`, `⌘W`, `⌘⇧W` |
 | Reopen a closed window (its tabs and groups) | `⌘⇧T` |
 | Resume every Claude and tmux session after a restart | *Shell → Resume All Sessions* |
 | Font size, clear, find | `⌘+` `⌘-` `⌘0`, `⌘K`, `⌘F` |
@@ -135,7 +135,12 @@ back into its tmux session:
   recreated in Claude's folder, `claude --resume <id>` is typed into it, and the tab
   attaches.
 
-Detach (`prefix d`) yourself and the tab forgets the tmux session.
+**One row is one running session.** A tmux session keeps its row, name and group whether
+or not the tab is attached to it; when it isn't, the row is dimmed and a click attaches
+again. *Disconnect* in the right-click menu, or detaching yourself (`prefix d`), leaves it
+running. **Closing the row ends the session** and what runs in it, after asking. Sessions
+that were started elsewhere are listed too. Closing a window asks whether to keep its
+sessions running, and quitting the app never ends one.
 
 **tmux on another host, over ssh**, comes back too. While a tab's foreground is an
 `ssh` that attaches to tmux over there, such as

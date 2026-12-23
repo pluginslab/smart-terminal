@@ -53,6 +53,13 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
         if let customTitle, !customTitle.trimmingCharacters(in: .whitespaces).isEmpty {
             return customTitle
         }
+        // The command that connects says less than the session it connects to, which is
+        // also its name while no tab shows it.
+        if let session = remoteSession?.session ?? tmuxSession?.session,
+           ["ssh ", "tmux ", "cc-super ", "cc-tmux "].contains(where: autoTitle.hasPrefix)
+            || [" · tmux", " · ssh"].contains(where: autoTitle.hasSuffix) {
+            return session
+        }
         return autoTitle
     }
 }

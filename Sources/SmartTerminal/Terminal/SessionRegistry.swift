@@ -27,10 +27,11 @@ final class SessionRegistry {
         if let s = sessions[tabID] { return s }
         let s = TerminalSession(tabID: tabID, profile: profile, fontSize: fontSizeOverride)
         s.onChange = { [weak self] s in
-            self?.model?.sessionUpdated(tabID: s.tabID, autoTitle: s.autoTitle, cwd: s.currentDirectory)
+            // First whether it's still in its session: the title depends on it.
             self?.model?.agentUpdated(tabID: s.tabID, agent: s.agent, ref: s.agentRef,
                                       agentStillRunning: s.agentStillRunning, tmux: s.tmuxSession,
                                       remote: s.remoteSession)
+            self?.model?.sessionUpdated(tabID: s.tabID, autoTitle: s.autoTitle, cwd: s.currentDirectory)
         }
         s.onTerminalTitle = { [weak self] s in
             self?.model?.titleBarChanged(tabID: s.tabID, info: TitleBarInfo(

@@ -66,6 +66,33 @@ public enum HostSessions {
         return [onHost(live[tab.id]), onHost(tab.remoteSession), local].compactMap { $0 }
     }
 
+    /// The session a tab stands for, by its shared name; nil for a plain shell.
+    public static func session(of tab: TerminalTab, live: [UUID: RemoteSessionRef]) -> String? {
+        sessions(of: tab, live: live).first
+    }
+
+    public static func isOnMac(_ name: String) -> Bool { name.hasPrefix(macPrefix) }
+
+    /// What tmux itself calls a session, given its shared name.
+    public static func tmuxName(_ name: String) -> String {
+        isOnMac(name) ? String(name.dropFirst(macPrefix.count)) : name
+    }
+
+    /// `tmux list-sessions` on this Mac, under the shared names.
+    public static func parseMac(_ output: String) -> [RemoteTmuxSession] {
+        RemoteTmuxSession.parse(output).map { s in
+            var s = s
+            s.name = macPrefix + s.name
+            return s
+        }
+    }
+
+    /// Sessions that ended between two listings of the same host. An empty listing
+    /// says nothing: that is a host that restarted, and its tabs can bring theirs back.
+    public static func ended(before: [RemoteTmuxSession], now: [RemoteTmuxSession]) -> Set<String> {
+        now.isEmpty ? [] : Set(before.map(\.name)).subtracting(now.map(\.name))
+    }
+
     /// What a tab's row is called in the shared order: its session, else the tab itself.
     public static func rowKey(of tab: TerminalTab, live: [UUID: RemoteSessionRef]) -> String {
         sessions(of: tab, live: live).first ?? "tab:" + tab.id.uuidString

@@ -65,6 +65,35 @@ import Testing
         #expect(HostSessions.sessions(of: tab, live: [:]) == ["old"])
     }
 
+    @Test func macSessionsAreListedUnderTheirSharedNames() {
+        let s = HostSessions.parseMac("1794668927\t0\t/Users/p/codeable\tnotes\n")
+        #expect(s.map(\.name) == ["mac:notes"])
+        #expect(HostSessions.isOnMac("mac:notes") && !HostSessions.isOnMac("notes"))
+        #expect(HostSessions.tmuxName("mac:notes") == "notes")
+        #expect(HostSessions.tmuxName("notes") == "notes")
+    }
+
+    @Test func aTabIsNamedAfterItsSessionNotTheCommand() {
+        var tab = TerminalTab(autoTitle: "ssh supermaschine -t", cwd: "/")
+        #expect(tab.displayTitle == "ssh supermaschine -t")
+        tab.remoteSession = HostSessions.attachRef("work")
+        #expect(tab.displayTitle == "work")
+        tab.autoTitle = "~ · ssh"
+        #expect(tab.displayTitle == "work")
+        tab.autoTitle = "Fix the bug"
+        #expect(tab.displayTitle == "Fix the bug")
+        tab.customTitle = "Mine"
+        #expect(tab.displayTitle == "Mine")
+    }
+
+    @Test func endedSessions() {
+        let a = session("a"), b = session("b")
+        #expect(HostSessions.ended(before: [a, b], now: [b]) == ["a"])
+        #expect(HostSessions.ended(before: [a], now: [a, b]).isEmpty)
+        // The host restarted: its tabs keep what they can bring back.
+        #expect(HostSessions.ended(before: [a, b], now: []).isEmpty)
+    }
+
     @Test func killArgumentsNameOneExactSession() {
         let args = HostSessions.killArguments("it's", controlPath: "/c/%C")
         #expect(args.contains("BatchMode=yes"))

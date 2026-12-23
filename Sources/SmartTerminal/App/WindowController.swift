@@ -160,8 +160,18 @@ final class WindowController: NSWindowController, NSWindowDelegate, NSToolbarDel
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        let busy = (model.window(windowID)?.tabs ?? []).compactMap { model.sessions.runningCommand(of: $0.id) }
-        return Confirm.close(what: "this window", runningCommands: busy, in: sender)
+        let tabs = (model.window(windowID)?.tabs ?? []).map(\.id)
+        let sessions = model.closing(tabs)
+        let busy = tabs.filter { model.session(of: $0) == nil }.compactMap { model.sessions.runningCommand(of: $0) }
+        guard !sessions.isEmpty else { return Confirm.close(what: "this window", runningCommands: busy, in: sender) }
+        switch Confirm.closeWindow(sessions, alsoRunning: busy) {
+        case .keepRunning: return true
+        case .cancel: return false
+        case .closeSessions:
+            // The window goes with its last tab, or stays with what couldn't be closed.
+            model.close(tabs: tabs, ending: sessions)
+            return false
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -173,6 +183,19 @@ final class WindowController: NSWindowController, NSWindowDelegate, NSToolbarDel
 }
 
 enum Confirm {
+    @MainActor
+    private static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        #if DEBUG
+        // Automated checks answer without a dialog popping up over your work.
+        if let answer = DebugUI.shared.alertAnswer {
+            DebugUI.shared.alertAnswer = nil
+            DebugUI.shared.lastAlert = ([alert.messageText, alert.informativeText] + alert.buttons.map { "[\($0.title)]" }).joined(separator: " | ")
+            return NSApplication.ModalResponse(rawValue: 1000 + (alert.buttons.firstIndex { $0.title == answer } ?? 0))
+        }
+        #endif
+        return alert.runModal()
+    }
+
     /// Asks before closing something that runs non-shell processes. Returns true to proceed.
     @MainActor
     static func close(what: String, runningCommands: [String], in window: NSWindow?) -> Bool {
@@ -184,27 +207,72 @@ enum Confirm {
         alert.addButton(withTitle: "Close")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
-        return alert.runModal() == .alertFirstButtonReturn
+        return run(alert) == .alertFirstButtonReturn
     }
 
-    /// Asks before ending a tmux session on supermaschine.
+    /// Asks before closing rows ends their tmux sessions.
     @MainActor
-    static func killSession(_ name: String) -> Bool {
+    static func closeSessions(_ sessions: [AppModel.ClosableSession], alsoRunning busy: [String]) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Close the tmux session “\(name)”?"
-        alert.informativeText = "Whatever runs in it on \(HostSessions.host) stops, also for other devices attached to it."
-        alert.addButton(withTitle: "Close Session").hasDestructiveAction = true
+        alert.messageText = question(sessions)
+        alert.informativeText = effect(sessions, busy)
+        alert.addButton(withTitle: closeLabel(sessions)).hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
-        return alert.runModal() == .alertFirstButtonReturn
+        return run(alert) == .alertFirstButtonReturn
+    }
+
+    enum WindowChoice { case keepRunning, closeSessions, cancel }
+
+    /// Closing a window needn't end its sessions: they go on, listed as not connected.
+    @MainActor
+    static func closeWindow(_ sessions: [AppModel.ClosableSession], alsoRunning busy: [String]) -> WindowChoice {
+        let alert = NSAlert()
+        alert.messageText = sessions.count == 1 ? "Keep the session in this window running?"
+                                                : "Keep the \(sessions.count) sessions in this window running?"
+        var text = "In this window: " + list(sessions) + "."
+        if !busy.isEmpty { text += "\n\nEither way, closing ends what runs in its other tabs: \(commands(busy))." }
+        alert.informativeText = text
+        alert.addButton(withTitle: "Keep Running")
+        alert.addButton(withTitle: closeLabel(sessions)).hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        return switch run(alert) {
+        case .alertFirstButtonReturn: .keepRunning
+        case .alertSecondButtonReturn: .closeSessions
+        default: .cancel
+        }
     }
 
     @MainActor
-    static func killFailed(_ name: String) {
+    static func closeFailed(_ sessions: [AppModel.ClosableSession]) {
         let alert = NSAlert()
-        alert.messageText = "Couldn’t close “\(name)”"
-        alert.informativeText = "\(HostSessions.host) didn’t answer, or the session is still running there."
+        alert.messageText = "Couldn’t close " + list(sessions)
+        alert.informativeText = Set(sessions.map(\.place)).sorted().joined(separator: " and ")
+            + " didn’t answer, or the session is still running. It stays in the list."
         alert.alertStyle = .warning
-        alert.runModal()
+        _ = run(alert)
     }
+
+    private static func question(_ s: [AppModel.ClosableSession]) -> String {
+        s.count == 1 ? "Close “\(s[0].title)”?" : "Close \(s.count) sessions?"
+    }
+
+    private static func closeLabel(_ s: [AppModel.ClosableSession]) -> String {
+        s.count == 1 ? "Close Session" : "Close \(s.count) Sessions"
+    }
+
+    private static func effect(_ s: [AppModel.ClosableSession], _ busy: [String]) -> String {
+        var text = s.count == 1
+            ? "This ends the tmux session “\(s[0].tmuxName)” on \(s[0].place) and what runs in it, also for your other devices."
+            : "This ends their tmux sessions and what runs in them, also for your other devices: \(list(s))."
+        if !busy.isEmpty { text += "\n\nAlso running: \(commands(busy))." }
+        return text
+    }
+
+    private static func list(_ s: [AppModel.ClosableSession]) -> String {
+        s.map { "“\($0.title)”" }.joined(separator: ", ")
+    }
+
+    private static func commands(_ busy: [String]) -> String { Array(Set(busy)).sorted().joined(separator: ", ") }
 }

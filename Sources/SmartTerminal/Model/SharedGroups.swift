@@ -12,7 +12,9 @@ extension DropTarget {
     }
 }
 
-/// The groups as every device sees them (iCloud), and supermaschine's sessions in them.
+/// The groups as every device sees them (iCloud), and the running sessions in them.
+/// A row is a running tmux session, on supermaschine or this Mac (or a tab with a plain
+/// shell): connected or not it is the same row, and closing it ends the session.
 /// The windows hold the tabs and their groups; `shared` also has the groups no tab is
 /// in and the group of each session that isn't open. See GroupTracker for how a change
 /// to the tabs gets into it, and AppLayout.apply for the way back.
@@ -32,11 +34,14 @@ extension AppModel {
             ?? shared.groups[id].map { TabGroup(id: id, name: $0.name, color: $0.color) }
     }
 
-    /// supermaschine's sessions no tab is showing, that belong in this list.
+    /// The running tmux sessions, on supermaschine and on this Mac.
+    var runningSessions: [RemoteTmuxSession] { host.sessions + mac.sessions }
+
+    /// Running sessions no tab is showing, that belong in this list.
     func unopenedSessions(in category: TabCategory, window windowID: UUID) -> [RemoteTmuxSession] {
         let open = Set(layout.windows.flatMap(\.tabs).flatMap { HostSessions.sessions(of: $0, live: liveRemote) })
         let here = Set(displayedGroups(in: windowID).map(\.id))
-        return host.sessions.filter { s in
+        return runningSessions.filter { s in
             guard !open.contains(s.name) else { return false }
             let g = shared.group(of: s.name)
             return switch category {
@@ -96,7 +101,7 @@ extension AppModel {
         case .intoGroup, .beforeGroup, .afterGroup, .end: (nil, false)
         }
         guard let row, let other else { return }
-        let every = layout.windows.flatMap(\.tabs).map { HostSessions.rowKey(of: $0, live: liveRemote) } + host.sessions.map(\.name)
+        let every = layout.windows.flatMap(\.tabs).map { HostSessions.rowKey(of: $0, live: liveRemote) } + runningSessions.map(\.name)
         changeShared { $0.place(row, before: before, other, among: Array(Set(every))) }
         mutate { $0.arrangeTabs(by: shared, live: liveRemote) }
     }
@@ -113,7 +118,7 @@ extension AppModel {
         return nil
     }
 
-    /// Shows a session from supermaschine: the tab already on it, else a new tab in the
+    /// Shows a running session: the tab already on it, else a new tab in the
     /// session's group (or in none), through the same path as Reconnect after a restart
     /// (the tab is given the ssh reference and `resumeAgent` types it).
     func openSession(_ name: String, in windowID: UUID) {
@@ -123,8 +128,13 @@ extension AppModel {
             return
         }
         guard window(windowID) != nil else { return }
-        var tab = TerminalTab(autoTitle: name, cwd: TerminalSession.homeDirectory)
-        tab.remoteSession = HostSessions.attachRef(name)
+        var tab = TerminalTab(customTitle: closedTab(on: name)?.customTitle,
+                              autoTitle: HostSessions.tmuxName(name), cwd: TerminalSession.homeDirectory)
+        if HostSessions.isOnMac(name) {
+            tab.tmuxSession = TmuxSessionRef(session: HostSessions.tmuxName(name))
+        } else {
+            tab.remoteSession = HostSessions.attachRef(name)
+        }
         let group = shared.group(of: name).flatMap(group)
         mutate {
             $0.update(windowID) { $0.addTab(tab, nextToActive: false) }
@@ -133,23 +143,136 @@ extension AppModel {
         resumeAgent(tab.id)
     }
 
-    /// The session on supermaschine a tab is attached to right now.
-    func attachedSession(_ tabID: UUID) -> String? {
-        liveRemote[tabID].flatMap { HostSessions.isHost($0.host) ? $0.session : nil }
+    /// The tab a window closed with "Keep Running" had on this session.
+    private func closedTab(on name: String) -> TerminalTab? {
+        layout.closedWindows.flatMap(\.tabs).last { HostSessions.session(of: $0, live: [:]) == name }
     }
 
-    /// Asks, then ends a session on supermaschine and closes the tabs attached to it.
-    /// It keeps its group, as on the iPad: cc-super starts sessions under the same names.
-    func requestKillSession(_ name: String) {
-        guard Confirm.killSession(name) else { return }
-        killSession(name)
+    /// A session's name when no tab shows it.
+    func title(ofSession name: String) -> String {
+        closedTab(on: name)?.displayTitle ?? HostSessions.tmuxName(name)
     }
 
-    func killSession(_ name: String) {
-        // Noted before: once the session ends, its tab is a local shell again.
-        let tabs = layout.windows.flatMap(\.tabs).map(\.id).filter { attachedSession($0) == name }
-        host.kill(name) { [weak self] ok in
-            if ok { tabs.forEach { self?.closeTab($0) } } else { Confirm.killFailed(name) }
+    /// A tmux session closing a tab ends, and how to reach it.
+    struct ClosableSession {
+        /// The shared name, when it has one (not on a tmux server of its own, `-L`).
+        var name: String?
+        var tmuxName: String
+        /// Set for one on this Mac.
+        var onMac: TmuxSessionRef?
+        var title: String
+        var place: String { onMac == nil ? HostSessions.host : "this Mac" }
+    }
+
+    /// The session a tab stands for, attached right now or not.
+    func session(of tabID: UUID) -> ClosableSession? {
+        guard let wid = windowID(containingTab: tabID), let tab = window(wid)?.tab(tabID) else { return nil }
+        if let name = HostSessions.session(of: tab, live: liveRemote) {
+            return closable(name, title: tab.displayTitle)
+        }
+        // ssh to a host this app doesn't manage: only the tab closes.
+        guard liveRemote[tabID] == nil, tab.remoteSession == nil, let ref = tab.tmuxSession else { return nil }
+        return ClosableSession(name: nil, tmuxName: ref.session, onMac: ref, title: tab.displayTitle)
+    }
+
+    private func closable(_ name: String, title: String) -> ClosableSession {
+        let tmux = HostSessions.tmuxName(name)
+        return ClosableSession(name: name, tmuxName: tmux,
+                               onMac: HostSessions.isOnMac(name) ? TmuxSessionRef(session: tmux) : nil, title: title)
+    }
+
+    /// Whether a tab stands for a tmux session it isn't attached to now.
+    func isDetached(_ tab: TerminalTab) -> Bool {
+        (tab.remoteSession != nil || tab.tmuxSession != nil) && liveRemote[tab.id] == nil && liveTmux[tab.id] == nil
+    }
+
+    /// Detached, and not on its way back in.
+    func isDisconnected(_ tab: TerminalTab) -> Bool { isDetached(tab) && !resumeLaunched.contains(tab.id) }
+
+    /// Lets go of a tab's session and leaves it running: the row stays, dimmed, and a
+    /// click connects again. Not for a window's only tab, which is always on screen.
+    func disconnect(_ tabID: UUID) {
+        guard let wid = windowID(containingTab: tabID), let w = window(wid), w.tabs.count > 1, session(of: tabID) != nil else { return }
+        if w.activeTabID == tabID {
+            // One that is running already, so this doesn't connect another.
+            let recent = (tabHistory[wid]?.entries ?? []).reversed().filter { $0 != tabID && w.tab($0) != nil }
+            let i = w.tabs.firstIndex { $0.id == tabID } ?? 0
+            let next = recent.first { sessions.existing($0) != nil }
+                ?? w.tabs.first { $0.id != tabID && sessions.existing($0.id) != nil }?.id
+                ?? w.tabs[i > 0 ? i - 1 : 1].id
+            select(next)
+        }
+        unload(tabID)
+    }
+
+    /// Asks, then ends a session no tab shows.
+    func requestCloseSession(_ name: String) {
+        requestClose(tabs: [], sessions: [name], what: "")
+    }
+
+    /// Closes rows: the tabs, and the sessions they (and `names`) stand for. Asks first,
+    /// once. `finished` gets whether everything closed; it isn't called on Cancel.
+    func requestClose(tabs: [UUID], sessions names: [String] = [], what: String,
+                      finished: ((Bool) -> Void)? = nil) {
+        let doomed = closing(tabs, names)
+        let busy = tabs.filter { session(of: $0) == nil }.compactMap { sessions.runningCommand(of: $0) }
+        if doomed.isEmpty {
+            guard Confirm.close(what: what, runningCommands: busy, in: NSApp.keyWindow) else { return }
+        } else {
+            guard Confirm.closeSessions(doomed, alsoRunning: busy) else { return }
+        }
+        close(tabs: tabs, ending: doomed, finished: finished)
+    }
+
+    /// Each session once, also with several tabs on it.
+    func closing(_ tabs: [UUID], _ names: [String] = []) -> [ClosableSession] {
+        var seen = Set<String>()
+        return (tabs.compactMap(session) + names.map { closable($0, title: title(ofSession: $0)) })
+            .filter { seen.insert($0.name ?? $0.onMac.map(\.attachCommand) ?? $0.tmuxName).inserted }
+    }
+
+    /// Without asking. A tab goes only once its session has ended; one that couldn't be
+    /// ended keeps its row, since it is still running.
+    func close(tabs: [UUID], ending doomed: [ClosableSession], finished: ((Bool) -> Void)? = nil) {
+        tabs.filter { session(of: $0) == nil }.forEach(closeTab)
+        end(doomed[...], failed: []) { failed in
+            if !failed.isEmpty { Confirm.closeFailed(failed) }
+            finished?(failed.isEmpty)
+        }
+    }
+
+    /// One after the other: they share one ssh connection, which only takes so many at once.
+    private func end(_ rest: ArraySlice<ClosableSession>, failed: [ClosableSession],
+                     done: @escaping ([ClosableSession]) -> Void) {
+        guard let s = rest.first else { return done(failed) }
+        // Noted before: once the session ends, its tab may be a plain shell again.
+        let tabs = layout.windows.flatMap(\.tabs).map(\.id).filter { id in
+            guard let t = session(of: id) else { return false }
+            return s.name.map { $0 == t.name } ?? (t.name == nil && t.onMac == s.onMac)
+        }
+        let after: @MainActor (Bool) -> Void = { [weak self] ok in
+            if ok { tabs.forEach { self?.closeTab($0) } }
+            self?.end(rest.dropFirst(), failed: ok ? failed : failed + [s], done: done)
+        }
+        if let name = s.name { (s.onMac == nil ? host : mac).kill(name, done: after) }
+        else if let ref = s.onMac { HostSessionStore.killOnMac(ref, done: after) }
+    }
+
+    /// Closed on another device, or its program exited: the rows go here too.
+    func sessionsEnded(_ names: Set<String>) {
+        for tab in layout.windows.flatMap(\.tabs) {
+            if let name = HostSessions.session(of: tab, live: liveRemote), names.contains(name) { sessionEnded(in: tab.id) }
+        }
+    }
+
+    /// A tab's session is over, so its row goes; but the tab you are looking at, or one
+    /// where something else runs by now, stays as a plain shell.
+    func sessionEnded(in tabID: UUID) {
+        guard liveRemote[tabID] == nil, liveTmux[tabID] == nil, let wid = windowID(containingTab: tabID) else { return }
+        if window(wid)?.activeTabID == tabID || sessions.runningCommand(of: tabID) != nil {
+            dismissResume(tabID)
+        } else {
+            closeTab(tabID)
         }
     }
 

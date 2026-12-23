@@ -37,6 +37,7 @@ struct TabItemView: View {
                 (claudePrefix + Text(tab.displayTitle))
                     .font(.system(size: 12, weight: isActive ? .medium : .regular))
                     .foregroundStyle(isActive ? .primary : .secondary)
+                    .opacity(model.isDisconnected(tab) && !isActive ? 0.6 : 1)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,7 +144,7 @@ struct TabItemView: View {
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
         .opacity(hovering || isActive ? 1 : 0)
-        .help("Close Tab (⌘W)")
+        .help(model.session(of: tab.id) == nil ? "Close Tab (⌘W)" : "Close Session (⌘W)")
     }
 
     private func commitRename() {
@@ -205,14 +206,14 @@ struct TabContextMenu: View {
         Button("Move Tab to New Window") { model.moveTabToNewWindow(tab.id) }
             .disabled((window?.tabs.count ?? 0) < 2)
         Divider()
-        if let session = model.attachedSession(tab.id) {
-            // Closing the tab only detaches: the session goes on, listed as not open.
-            Button("Disconnect") { model.closeTab(tab.id) }
-                .help("Close this tab and leave “\(session)” running on \(HostSessions.host)")
-            Button("Close tmux Session…", role: .destructive) { model.requestKillSession(session) }
-            Divider()
+        if let session = model.session(of: tab.id) {
+            Button("Disconnect") { model.disconnect(tab.id) }
+                .disabled(model.isDisconnected(tab) || (window?.tabs.count ?? 0) < 2)
+                .help("Leave “\(session.tmuxName)” running on \(session.place); click the row to connect again")
+            Button("Close Session…", role: .destructive) { model.requestCloseTab(tab.id) }
+        } else {
+            Button("Close Tab") { model.requestCloseTab(tab.id) }
         }
-        Button("Close Tab") { model.requestCloseTab(tab.id) }
         Button("Close Other Tabs") { model.closeOtherTabs(keeping: tab.id) }
             .disabled((window?.tabs.count ?? 0) < 2)
     }

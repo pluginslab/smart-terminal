@@ -2,13 +2,20 @@ import Foundation
 import Observation
 import SmartTerminalCore
 
-/// supermaschine's tmux sessions, most recently active first. Refreshed by whoever
+/// supermaschine's tmux sessions, or with `onMac` this Mac's own (default server, names
+/// with HostSessions.macPrefix), most recently active first. Refreshed by whoever
 /// shows them (the columns layout polls while on screen), off the main thread; a host
 /// that can't be reached just lists nothing.
 @MainActor
 @Observable
 final class HostSessionStore {
     private(set) var sessions: [RemoteTmuxSession] = []
+    @ObservationIgnored let onMac: Bool
+    /// Sessions that were listed and now aren't: closed from another device, or exited.
+    @ObservationIgnored var onEnded: ((Set<String>) -> Void)?
+    @ObservationIgnored private var lastListed: [RemoteTmuxSession] = []
+
+    init(onMac: Bool = false) { self.onMac = onMac }
     /// The last listing failed (no network, Tailscale down, the key not there).
     private(set) var unreachable = false
     /// `/rename` in a Claude on the host: its tmux session and the new name.
@@ -20,6 +27,7 @@ final class HostSessionStore {
     /// Lists the host's sessions again. Every window's columns poll, so calls closer
     /// together than 8 seconds are dropped unless `force`d.
     func refresh(force: Bool = false) {
+        if onMac { return refreshMac() }
         guard !inFlight, force || Date().timeIntervalSince(lastAsked) > 8, let ssh = Shell.which("ssh") else { return }
         inFlight = true
         lastAsked = Date()
@@ -38,16 +46,46 @@ final class HostSessionStore {
         }
     }
 
+    private func refreshMac() {
+        guard !inFlight, let tmux = Shell.which("tmux") else { return }
+        inFlight = true
+        Shell.queue.async {
+            // Fails when no server runs: no sessions.
+            let output = Shell.run(tmux, ["list-sessions", "-F", RemoteTmuxSession.format], timeout: 5) ?? ""
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.received(HostSessions.parseMac(output)) } }
+        }
+    }
+
+    /// Ends a session on this Mac, on any tmux server, and whatever runs in it.
+    static func killOnMac(_ ref: TmuxSessionRef, done: @escaping @MainActor (Bool) -> Void) {
+        guard let tmux = Shell.which("tmux") else { return done(false) }
+        Shell.queue.async {
+            // Noted first: what ignores tmux's hangup would live on with no session.
+            let panes = Shell.run(tmux, ref.socketArgs + ["list-panes", "-s", "-t", "=" + ref.session, "-F", "#{pane_pid}"]) ?? ""
+            let doomed = panes.split(separator: "\n").compactMap { pid_t($0) }.flatMap(ProcessReaper.tree)
+            Shell.run(tmux, ref.socketArgs + ["kill-session", "-t", "=" + ref.session])
+            let ok = !TmuxProbe.hasSession(ref)
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(ok) } }
+            if ok { ProcessReaper.hangUp(doomed, grace: 2, wait: true) }
+        }
+    }
+
     /// Ends a session on the host and whatever runs in it; false when it's still there
     /// or the host didn't answer.
     func kill(_ name: String, done: @escaping @MainActor (Bool) -> Void) {
+        if onMac {
+            return Self.killOnMac(TmuxSessionRef(session: HostSessions.tmuxName(name))) { ok in
+                if ok { self.forget(name) }
+                done(ok)
+            }
+        }
         guard let ssh = Shell.which("ssh") else { return done(false) }
         let args = HostSessions.killArguments(name, controlPath: Self.controlPath())
         Shell.queue.async {
             let ok = Shell.run(ssh, args, timeout: 15) != nil
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if ok { self.sessions.removeAll { $0.name == name } }
+                    if ok { self.forget(name) }
                     self.refresh(force: true)
                     done(ok)
                 }
@@ -55,11 +93,20 @@ final class HostSessionStore {
         }
     }
 
+    private func forget(_ name: String) {
+        sessions.removeAll { $0.name == name }
+        lastListed.removeAll { $0.name == name }
+    }
+
     private func received(_ listed: [RemoteTmuxSession]?) {
         inFlight = false
         let now = (listed ?? []).sorted { $0.activity > $1.activity }
         if now != sessions { sessions = now }
         if unreachable != (listed == nil) { unreachable = listed == nil }
+        guard let listed else { return }
+        let ended = HostSessions.ended(before: lastListed, now: listed)
+        lastListed = listed
+        if !ended.isEmpty { onEnded?(ended) }
     }
 
     /// The shared connection's socket. Under 104 bytes (the limit for a socket's

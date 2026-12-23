@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.22.0] - 2026-12-23
+- One row is one running session. A tmux session on supermaschine or on this Mac keeps its row, name, group and place whether or not a tab is connected to it; not connected, it is dimmed, and a click connects.
+- Closing a row ends its session: Close Session, the ✕ and ⌘W end the tmux session and what runs in it, after asking. Before, closing a tab left the session running on supermaschine, so it came straight back in the list under its tmux name. If it can't be ended (supermaschine out of reach), the row stays and the app says so.
+- Disconnect leaves the session running and keeps its row. Quitting never ends a session, and no longer lists ssh and tmux among what it terminates.
+- Close Other Tabs and Close Group ask once and list the sessions they end; Close Group includes those no tab is connected to. Closing a window offers to keep its sessions running (the default) or close them.
+- This Mac's own tmux sessions (default server) are listed too, also those without a tab.
+- Fixed: a tab whose local tmux client detached forgot its session, so the iPhone and iPad showed that session in Ungrouped. The tab now keeps it and offers to reattach.
+- A session that ends elsewhere (closed on the iPad, or its program exited) takes its row with it. The tab in front stays, as a plain shell.
+- A tab in tmux without a name of its own is called after its session, not after the ssh or tmux command.
+
 ## [iPad 0.9.2] - 2026-12-23
 - iPad/iPhone: `/rename` in Claude Code shows as the session's name also when you had named it on the device; whichever of the two you do last wins.
 
