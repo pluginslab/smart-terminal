@@ -4,12 +4,37 @@ import SmartTerminalCore
 
 final class TerminalWindow: NSWindow {
     var windowID: UUID!
+    /// Key-codes whose ⌥ key-down we consumed; consume their key-up too (Option may be
+    /// released first, so track them rather than re-checking the modifier on release).
+    private var swallowedOptionKeys = Set<UInt16>()
+    /// ⌥ + these keys → readline word edits, sent to the shell regardless of the
+    /// Option-as-Meta setting: Delete kills the previous word, ← / → jump by word.
+    private static let optionWordKeys: [UInt16: String] = [
+        51: "\u{1b}\u{7f}", // Delete  → ESC+DEL = backward-kill-word
+        123: "\u{1b}b",     // ←       → ESC b   = backward-word
+        124: "\u{1b}f",     // →       → ESC f   = forward-word
+    ]
 
     /// Locked: the lock lies over the window, and a key aimed at a terminal behind
     /// it is dropped here (SwiftTerm's own key handling can't be overridden).
+    /// We also intercept ⌥+Delete / ⌥+← / ⌥+→ here — for the same reason, SwiftTerm's
+    /// keyDown can't be overridden — and send the matching readline sequence.
     override func sendEvent(_ event: NSEvent) {
-        if AppLock.shared.locked, [.keyDown, .keyUp].contains(event.type), firstResponder is SmartTerminalView {
+        let isKey = event.type == .keyDown || event.type == .keyUp
+        if AppLock.shared.locked, isKey, firstResponder is SmartTerminalView {
             return
+        }
+        if isKey, let term = firstResponder as? SmartTerminalView,
+           let seq = Self.optionWordKeys[event.keyCode] {
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+            if event.type == .keyDown, mods == .option { // exactly ⌥ (⌥⇧ selection passes through)
+                term.send(txt: seq) // repeats while held: key-down repeats
+                swallowedOptionKeys.insert(event.keyCode)
+                return
+            }
+            if event.type == .keyUp, swallowedOptionKeys.remove(event.keyCode) != nil {
+                return
+            }
         }
         super.sendEvent(event)
     }
