@@ -12,12 +12,32 @@ public struct TabGroup: Identifiable, Codable, Hashable, Sendable {
     public var name: String
     public var color: GroupColor
     public var isCollapsed: Bool
+    /// Room feature: when true, the agents in this group's tabs may message each other
+    /// (see RoomMessageStore). Off by default. Kept local to this Mac — not synced in
+    /// GroupSnapshot — so enabling agent chat on one device never enables it on another.
+    public var agentsCanTalk: Bool
 
-    public init(id: UUID = UUID(), name: String = "", color: GroupColor, isCollapsed: Bool = false) {
+    public init(id: UUID = UUID(), name: String = "", color: GroupColor, isCollapsed: Bool = false,
+                agentsCanTalk: Bool = false) {
         self.id = id
         self.name = name
         self.color = color
         self.isCollapsed = isCollapsed
+        self.agentsCanTalk = agentsCanTalk
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, color, isCollapsed, agentsCanTalk }
+
+    // Custom decode so a layout.json written before agentsCanTalk existed still loads
+    // (a synthesized Decodable would throw on the missing key, and LayoutStore would move
+    // the whole layout aside as .corrupt). Encoding stays synthesized.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        color = try c.decode(GroupColor.self, forKey: .color)
+        isCollapsed = try c.decode(Bool.self, forKey: .isCollapsed)
+        agentsCanTalk = try c.decodeIfPresent(Bool.self, forKey: .agentsCanTalk) ?? false
     }
 }
 
@@ -36,10 +56,13 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
     public var tmuxSession: TmuxSessionRef?
     /// ssh to tmux on another host (cc-super) when last seen; run again after a restart.
     public var remoteSession: RemoteSessionRef?
+    /// Per-tab color override. Nil inherits the group's color. Optional, so layouts from
+    /// before this feature decode with no override (synthesized Codable omits a nil key).
+    public var color: GroupColor?
 
     public init(id: UUID = UUID(), customTitle: String? = nil, autoTitle: String = "Terminal",
                 cwd: String? = nil, groupID: UUID? = nil, agentSession: AgentSessionRef? = nil,
-                tmuxSession: TmuxSessionRef? = nil) {
+                tmuxSession: TmuxSessionRef? = nil, color: GroupColor? = nil) {
         self.id = id
         self.customTitle = customTitle
         self.autoTitle = autoTitle
@@ -47,6 +70,7 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
         self.groupID = groupID
         self.agentSession = agentSession
         self.tmuxSession = tmuxSession
+        self.color = color
     }
 
     public var displayTitle: String {
@@ -54,6 +78,13 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
             return customTitle
         }
         return autoTitle
+    }
+
+    /// The color to show for this tab: its own override, else its group's color, else nil
+    /// (the UI then falls back to the system accent). An explicit override stays explicit
+    /// even when it equals the group color, so it survives a later group recolor.
+    public func effectiveColor(in group: TabGroup?) -> GroupColor? {
+        color ?? group?.color
     }
 }
 
