@@ -56,6 +56,9 @@ final class AppModel {
     private(set) var titleBars: [UUID: TitleBarInfo] = [:]
     /// Claude Code sessions running in tabs.
     private(set) var agents: [UUID: AgentSnapshot] = [:]
+    /// Bumped whenever the terminal profile changes, so SwiftUI chrome that derives its colors
+    /// from the profile (sidebar tint, margins, blur) re-renders.
+    private(set) var profileRevision = 0
     /// Per window: the tabs it showed, for Back and Forward.
     private(set) var tabHistory: [UUID: TabHistory] = [:]
     /// Tabs holding a command Claude proposed, until it runs (see ProposedCommands.swift).
@@ -149,6 +152,24 @@ final class AppModel {
     }
 
     var supportDirectory: URL { store.url.deletingLastPathComponent() }
+
+    // MARK: - Terminal profile (read from Terminal.app)
+
+    /// Every profile Terminal.app defines, for the picker in Settings.
+    var availableProfiles: [TerminalProfile] { TerminalAppImporter.allProfiles() }
+    /// The active profile's name, and Terminal's default (shown as "Default").
+    var activeProfileName: String { sessions.profile.name }
+    var terminalDefaultProfileName: String? { TerminalAppImporter.defaultName }
+
+    /// Pick a Terminal.app profile by name (nil = follow Terminal's default): persist it, apply
+    /// it to every open terminal, and refresh the chrome. Profiles are read-only here — edits
+    /// happen in Terminal → Settings → Profiles.
+    func selectTerminalProfile(_ name: String?) {
+        TerminalProfile.selectedName = name
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        sessions.setProfile(TerminalProfile.load(dark: dark))
+        profileRevision += 1
+    }
 
     /// Takes what just changed in the tabs into the shared groups.
     private func noteGroups() {
@@ -359,6 +380,11 @@ final class AppModel {
     func rename(tab tabID: UUID, to title: String?) {
         guard let wid = windowID(containingTab: tabID) else { return }
         update(wid) { $0.rename(tab: tabID, to: title) }
+    }
+
+    func setTabColor(_ tabID: UUID, to color: GroupColor?) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        update(wid) { $0.setTabColor(tabID, to: color) }
     }
 
     /// `/rename` in a Claude on supermaschine names the tabs showing its tmux session.
@@ -621,7 +647,9 @@ final class AppModel {
               let wid = windowID(containingTab: tabID), let w = window(wid), let tab = w.tab(tabID) else { return }
         markAttention(tabID, force: true)
         let group = tab.groupID.flatMap { w.group($0)?.name }
-        notifier?.post(needsInput ? .needsInput : .finished, tabID: tabID, title: tab.displayTitle, group: group,
+        let providerName = AgentProviderCatalog.provider(for: agent.providerID)?.shortName ?? "Agent"
+        notifier?.post(needsInput ? .needsInput : .finished, tabID: tabID, providerName: providerName,
+                       title: tab.displayTitle, group: group,
                        detail: needsInput ? (agent.waitingFor.map { "Waiting: \($0)" } ?? agent.lastPrompt) : agent.lastPrompt)
     }
 

@@ -6,6 +6,7 @@ import SmartTerminalCore
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, WindowManaging {
     let model = AppModel()
     private var controllers: [UUID: WindowController] = [:]
+    private var settingsWindow: NSWindow?
     private(set) var isTerminating = false
     #if DEBUG
     private var debug: DebugChannel?
@@ -152,6 +153,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     static let repoURL = URL(string: "https://github.com/pluginslab/smart-terminal")!
 
+    @objc func showSettings(_ sender: Any?) {
+        if settingsWindow == nil {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
+                                  styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            window.title = "Smart Terminal Settings"
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: SettingsView(model: model))
+            window.center()
+            settingsWindow = window
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     @objc func showAbout(_ sender: Any?) {
         let info = Bundle.main.infoDictionary ?? [:]
         let credits = NSMutableAttributedString()
@@ -173,6 +188,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             .credits: credits,
         ])
         NSApp.activate()
+    }
+
+    @objc func setupAgentHandoff(_ sender: Any?) {
+        let results = HandoffSetup.installAll()
+        let alert = NSAlert()
+        alert.messageText = "Agent Command Hand-Off"
+        alert.informativeText = "Registered Smart Terminal's command hand-off with your coding agents. "
+            + "Restart an agent for it to pick up the new tool.\n\n"
+            + results.map { "• \($0.result)" }.joined(separator: "\n")
+        alert.runModal()
     }
 
     @objc func importFromTerminal(_ sender: Any?) {
