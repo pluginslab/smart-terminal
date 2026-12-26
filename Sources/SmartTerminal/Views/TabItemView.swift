@@ -78,10 +78,11 @@ struct TabItemView: View {
     private var tooltip: String {
         var lines = [tab.displayTitle]
         if let agent = model.agents[tab.id] {
+            let name = AgentProviderCatalog.provider(for: agent.providerID)?.displayName ?? "Agent"
             switch agent.status {
-            case .busy: lines.append("Claude Code · working")
-            case .waiting: lines.append("Claude Code · needs your answer" + (agent.waitingFor.map { " (\($0))" } ?? ""))
-            case .idle: lines.append("Claude Code · idle")
+            case .busy: lines.append("\(name) · working")
+            case .waiting: lines.append("\(name) · needs your answer" + (agent.waitingFor.map { " (\($0))" } ?? ""))
+            case .idle: lines.append("\(name) · idle")
             }
             if let t = agent.title, t != tab.displayTitle { lines.append(t) }
             if let p = agent.lastPrompt { lines.append("Last prompt: " + String(p.prefix(140))) }
@@ -111,20 +112,20 @@ struct TabItemView: View {
     /// Claude's own animated status glyph (◐ ◑ while working, ✳ idle), taken live from
     /// the title it sets, so it stays in the tab even when you renamed it, like Terminal.app.
     private var claudePrefix: Text {
-        guard model.agents[tab.id] != nil,
+        guard let agent = model.agents[tab.id],
               let program = model.titleBars[tab.id]?.programTitle,
               let glyph = program.trimmingCharacters(in: .whitespaces).first,
-              ClaudeTitle.parse(program) != nil else { return Text("") }
-        return Text("\(String(glyph)) ").foregroundColor(ClaudeGlyph.claudeOrange)
+              AgentProviderCatalog.parseAnyTitle(program) != nil else { return Text("") }
+        return Text("\(String(glyph)) ").foregroundColor(AgentBranding.color(agent.providerID))
     }
 
     @ViewBuilder private var indicator: some View {
         if let agent = model.agents[tab.id] {
             // The ◐/✳ prefix in the title shows working/idle; the icon only marks what needs you.
             if agent.status == .waiting || model.attention.contains(tab.id) {
-                ClaudeGlyph(status: agent.status, waiting: model.attention.contains(tab.id))
-            } else if model.titleBars[tab.id]?.programTitle.flatMap(ClaudeTitle.parse) == nil {
-                ClaudeGlyph(status: agent.status, waiting: false) // no title glyph yet (before first prompt)
+                ClaudeGlyph(status: agent.status, waiting: model.attention.contains(tab.id), tint: AgentBranding.color(agent.providerID))
+            } else if model.titleBars[tab.id]?.programTitle.flatMap(AgentProviderCatalog.parseAnyTitle) == nil {
+                ClaudeGlyph(status: agent.status, waiting: false, tint: AgentBranding.color(agent.providerID)) // no title glyph yet (before first prompt)
             }
         } else if model.attention.contains(tab.id) {
             Image(systemName: "bell.fill").font(.system(size: 9)).foregroundStyle(.orange)
@@ -260,6 +261,7 @@ struct ClaudeSessionReference {
 struct ClaudeGlyph: View {
     let status: AgentStatus
     let waiting: Bool
+    var tint: Color = claudeOrange
     static let claudeOrange = Color(red: 0.85, green: 0.47, blue: 0.34)
 
     var body: some View {
@@ -270,18 +272,18 @@ struct ClaudeGlyph: View {
                     .rotationEffect(.degrees(ctx.date.timeIntervalSinceReferenceDate * 180))
             }
             .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(Self.claudeOrange)
-            .help("Claude is working")
+            .foregroundStyle(tint)
+            .help("Working")
         case .waiting:
             Image(systemName: "exclamationmark.bubble.fill")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Self.claudeOrange)
-                .help("Claude needs your answer")
+                .foregroundStyle(tint)
+                .help("Needs your answer")
         case .idle:
             Image(systemName: waiting ? "asterisk.circle.fill" : "asterisk")
                 .font(.system(size: waiting ? 11 : 10, weight: .bold))
-                .foregroundStyle(waiting ? Self.claudeOrange : Color.secondary)
-                .help(waiting ? "Claude finished and is waiting for you" : "Claude is idle")
+                .foregroundStyle(waiting ? tint : Color.secondary)
+                .help(waiting ? "Finished — waiting for you" : "Idle")
         }
     }
 }
