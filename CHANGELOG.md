@@ -1,5 +1,8 @@
 # Changelog
 
+## [Unreleased]
+- Settings (⌘,): pick the terminal theme from a visual list of your macOS Terminal profiles (read live from Terminal, shown as previews). Picking one applies it to every open terminal at once; edit or add profiles in Terminal ▸ Settings ▸ Profiles.
+
 ## [0.23.0] - 2026-12-29
 - The remote host whose tmux sessions are listed is yours to set, in `settings.json` in the app's support folder: its address, user, other names for it, and what a new session there runs. See "A remote host" in the README. It was built in before. Without the file there is no remote host: nothing is polled, and only this Mac's sessions are listed.
 - `launchers` in the same file names your own commands that connect to a session, so their tabs are called after the session, as with `ssh` and `tmux`.
