@@ -19,6 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         // smart-terminal-mcp finds it through SMART_TERMINAL_GATE.
         AgentGate.shared.model = model
         AgentGate.shared.start()
+        // Feed the Window Mirror iPad app our tabs and agents, if it's running.
+        WindowMirrorPlugin.shared.model = model
+        WindowMirrorPlugin.shared.start()
         #if DEBUG
         debug = DebugChannel(model: model, app: self)
         #endif
@@ -78,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         model.saveNow()
         model.sessions.terminateAll()
         AgentGate.shared.stop()
+        WindowMirrorPlugin.shared.stop()
         return .terminateNow
     }
 
@@ -173,6 +177,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             .credits: credits,
         ])
         NSApp.activate()
+    }
+
+    @objc func setupAgentHandoff(_ sender: Any?) {
+        let results = HandoffSetup.installAll()
+        let alert = NSAlert()
+        alert.messageText = "Agent Command Hand-Off"
+        alert.informativeText = "Registered Smart Terminal's command hand-off with your coding agents. "
+            + "Restart an agent for it to pick up the new tool.\n\n"
+            + results.map { "• \($0.result)" }.joined(separator: "\n")
+        alert.runModal()
     }
 
     @objc func importFromTerminal(_ sender: Any?) {
