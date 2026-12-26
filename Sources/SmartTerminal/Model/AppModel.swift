@@ -361,6 +361,11 @@ final class AppModel {
         update(wid) { $0.rename(tab: tabID, to: title) }
     }
 
+    func setTabColor(_ tabID: UUID, to color: GroupColor?) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        update(wid) { $0.setTabColor(tabID, to: color) }
+    }
+
     /// `/rename` in a Claude on supermaschine names the tabs showing its tmux session.
     func hostSessionRenamed(_ session: String, to name: String) {
         for tab in layout.windows.flatMap(\.tabs)
@@ -621,7 +626,9 @@ final class AppModel {
               let wid = windowID(containingTab: tabID), let w = window(wid), let tab = w.tab(tabID) else { return }
         markAttention(tabID, force: true)
         let group = tab.groupID.flatMap { w.group($0)?.name }
-        notifier?.post(needsInput ? .needsInput : .finished, tabID: tabID, title: tab.displayTitle, group: group,
+        let providerName = AgentProviderCatalog.provider(for: agent.providerID)?.shortName ?? "Agent"
+        notifier?.post(needsInput ? .needsInput : .finished, tabID: tabID, providerName: providerName,
+                       title: tab.displayTitle, group: group,
                        detail: needsInput ? (agent.waitingFor.map { "Waiting: \($0)" } ?? agent.lastPrompt) : agent.lastPrompt)
     }
 
