@@ -16,7 +16,7 @@ struct TabItemView: View {
     @FocusState private var fieldFocused: Bool
 
     private var isRenaming: Bool { model.renamingTabID == tab.id }
-    private var tint: Color { group?.color.color ?? .accentColor }
+    private var tint: Color { tab.effectiveColor(in: group)?.color ?? .accentColor }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -65,7 +65,7 @@ struct TabItemView: View {
             return NSItemProvider(item: tab.id.uuidString as NSString,
                                   typeIdentifier: UTType.smartTerminalTab.identifier)
         } preview: {
-            TabDragPreview(title: tab.displayTitle, color: group?.color.color)
+            TabDragPreview(title: tab.displayTitle, color: tab.effectiveColor(in: group)?.color)
         }
         .onDrop(of: [.smartTerminalTab, .smartTerminalGroup],
                 delegate: StripDropDelegate(windowID: windowID, model: model) { point in
@@ -78,10 +78,11 @@ struct TabItemView: View {
     private var tooltip: String {
         var lines = [tab.displayTitle]
         if let agent = model.agents[tab.id] {
+            let name = AgentProviderCatalog.provider(for: agent.providerID)?.displayName ?? "Agent"
             switch agent.status {
-            case .busy: lines.append("Claude Code · working")
-            case .waiting: lines.append("Claude Code · needs your answer" + (agent.waitingFor.map { " (\($0))" } ?? ""))
-            case .idle: lines.append("Claude Code · idle")
+            case .busy: lines.append("\(name) · working")
+            case .waiting: lines.append("\(name) · needs your answer" + (agent.waitingFor.map { " (\($0))" } ?? ""))
+            case .idle: lines.append("\(name) · idle")
             }
             if let t = agent.title, t != tab.displayTitle { lines.append(t) }
             if let p = agent.lastPrompt { lines.append("Last prompt: " + String(p.prefix(140))) }
@@ -96,35 +97,31 @@ struct TabItemView: View {
     }
 
     @ViewBuilder private var background: some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        if isActive {
-            // Same color as the terminal below, so the active tab reads as "attached".
-            shape.fill(Color(nsColor: model.sessions.profile.background.withAlphaComponent(1)))
-                .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
-        } else if let group {
-            shape.fill(group.color.color.opacity(hovering ? 0.22 : 0.12))
-        } else {
-            shape.fill(Color.primary.opacity(hovering ? 0.10 : 0.045))
-        }
+        // Active: brighter tint + colored glow, over the terminal background so it reads as
+        // attached. Inactive: a dull tint, no glow. Untinted tabs fall back to neutral grey.
+        TabSelectionBackground(
+            tint: tab.effectiveColor(in: group)?.color ?? .gray,
+            isActive: isActive, hovering: hovering, cornerRadius: 7,
+            base: isActive ? Color(nsColor: model.sessions.profile.background.withAlphaComponent(1)) : nil)
     }
 
     /// Claude's own animated status glyph (◐ ◑ while working, ✳ idle), taken live from
     /// the title it sets, so it stays in the tab even when you renamed it, like Terminal.app.
     private var claudePrefix: Text {
-        guard model.agents[tab.id] != nil,
+        guard let agent = model.agents[tab.id],
               let program = model.titleBars[tab.id]?.programTitle,
               let glyph = program.trimmingCharacters(in: .whitespaces).first,
-              ClaudeTitle.parse(program) != nil else { return Text("") }
-        return Text("\(String(glyph)) ").foregroundColor(ClaudeGlyph.claudeOrange)
+              AgentProviderCatalog.parseAnyTitle(program) != nil else { return Text("") }
+        return Text("\(String(glyph)) ").foregroundColor(AgentBranding.color(agent.providerID))
     }
 
     @ViewBuilder private var indicator: some View {
         if let agent = model.agents[tab.id] {
             // The ◐/✳ prefix in the title shows working/idle; the icon only marks what needs you.
             if agent.status == .waiting || model.attention.contains(tab.id) {
-                ClaudeGlyph(status: agent.status, waiting: model.attention.contains(tab.id))
-            } else if model.titleBars[tab.id]?.programTitle.flatMap(ClaudeTitle.parse) == nil {
-                ClaudeGlyph(status: agent.status, waiting: false) // no title glyph yet (before first prompt)
+                ClaudeGlyph(status: agent.status, waiting: model.attention.contains(tab.id), tint: AgentBranding.color(agent.providerID))
+            } else if model.titleBars[tab.id]?.programTitle.flatMap(AgentProviderCatalog.parseAnyTitle) == nil {
+                ClaudeGlyph(status: agent.status, waiting: false, tint: AgentBranding.color(agent.providerID)) // no title glyph yet (before first prompt)
             }
         } else if model.attention.contains(tab.id) {
             Image(systemName: "bell.fill").font(.system(size: 9)).foregroundStyle(.orange)
@@ -179,6 +176,14 @@ struct TabContextMenu: View {
         Button("Rename Tab…") { model.renamingTabID = tab.id }
         if tab.customTitle != nil {
             Button("Use Automatic Name") { model.rename(tab: tab.id, to: nil) }
+        }
+        Divider()
+        Menu("Color") {
+            Button((tab.color == nil ? "✓ " : "") + "Default") { model.setTabColor(tab.id, to: nil) }
+            Divider()
+            ForEach(GroupColor.allCases, id: \.self) { c in
+                Button((tab.color == c ? "✓ " : "") + c.displayName) { model.setTabColor(tab.id, to: c) }
+            }
         }
         Divider()
         Button("Add Tab to New Group") { model.createGroup(with: tab.id) }
@@ -260,6 +265,7 @@ struct ClaudeSessionReference {
 struct ClaudeGlyph: View {
     let status: AgentStatus
     let waiting: Bool
+    var tint: Color = claudeOrange
     static let claudeOrange = Color(red: 0.85, green: 0.47, blue: 0.34)
 
     var body: some View {
@@ -270,18 +276,18 @@ struct ClaudeGlyph: View {
                     .rotationEffect(.degrees(ctx.date.timeIntervalSinceReferenceDate * 180))
             }
             .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(Self.claudeOrange)
-            .help("Claude is working")
+            .foregroundStyle(tint)
+            .help("Working")
         case .waiting:
             Image(systemName: "exclamationmark.bubble.fill")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Self.claudeOrange)
-                .help("Claude needs your answer")
+                .foregroundStyle(tint)
+                .help("Needs your answer")
         case .idle:
             Image(systemName: waiting ? "asterisk.circle.fill" : "asterisk")
                 .font(.system(size: waiting ? 11 : 10, weight: .bold))
-                .foregroundStyle(waiting ? Self.claudeOrange : Color.secondary)
-                .help(waiting ? "Claude finished and is waiting for you" : "Claude is idle")
+                .foregroundStyle(waiting ? tint : Color.secondary)
+                .help(waiting ? "Finished — waiting for you" : "Idle")
         }
     }
 }
