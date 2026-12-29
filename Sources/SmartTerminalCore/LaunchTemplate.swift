@@ -214,6 +214,13 @@ public struct LaunchTemplate: Codable, Equatable, Identifiable, Sendable {
         return (absolute ? "/" : "") + out.joined(separator: "/")
     }
 
+    /// `path` in another folder: a part with `{name}`, and what follows it, is kept.
+    public static func path(_ path: String, movedTo folder: String) -> String {
+        let parts = path.split(separator: "/")
+        guard let i = parts.firstIndex(where: { $0.contains("{name}") }) else { return folder }
+        return (folder == "/" ? "" : folder) + "/" + parts[i...].joined(separator: "/")
+    }
+
     private static func homeAsTilde(_ p: String) -> String {
         RemoteTmuxSession(name: "", activity: .distantPast, attached: 0, path: p).displayPath
     }

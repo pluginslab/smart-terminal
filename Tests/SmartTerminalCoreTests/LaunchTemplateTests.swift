@@ -181,6 +181,13 @@ import Testing
         #expect(t.problem(host: RemoteHost(address: "devbox"), home: "/h") == nil)
     }
 
+    @Test func anotherFolderKeepsTheNamePart() {
+        #expect(LaunchTemplate.path("", movedTo: "~/code") == "~/code")
+        #expect(LaunchTemplate.path("~/work/app", movedTo: "~/code") == "~/code")
+        #expect(LaunchTemplate.path("~/work/{name}", movedTo: "~/code") == "~/code/{name}")
+        #expect(LaunchTemplate.path("~/work/x-{name}/src", movedTo: "/") == "/x-{name}/src")
+    }
+
     @Test func room() {
         var c = ClaudeOptions()
         #expect(c.room == (1_000_000, 400_000, true))

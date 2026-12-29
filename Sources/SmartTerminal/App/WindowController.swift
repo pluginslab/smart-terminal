@@ -232,11 +232,17 @@ enum Confirm {
         }
         let nameField = field(name, "Session name"), folderField = field(folder, "Folder")
         let fields = [nameField, folderField].compactMap { $0 }
-        let stack = NSStackView(views: fields)
+        // The panel can only show this Mac's folders.
+        let choose = template.place == .mac ? folderField.map(ChooseFolderButton.init(for:)) : nil
+        let stack = NSStackView(views: fields.map { f in
+            if f === folderField, let choose { NSStackView(views: [f, choose]) } else { f }
+        })
         stack.orientation = .vertical
+        stack.alignment = .leading
         stack.frame.size = stack.fittingSize
         alert.accessoryView = stack
         nameField?.nextKeyView = folderField
+        folderField?.nextKeyView = choose
         alert.addButton(withTitle: "Start")
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = fields.first
