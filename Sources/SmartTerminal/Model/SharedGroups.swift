@@ -133,7 +133,7 @@ extension AppModel {
         if HostSessions.isOnMac(name) {
             tab.tmuxSession = TmuxSessionRef(session: HostSessions.tmuxName(name))
         } else if let host = HostSessions.host {
-            tab.remoteSession = HostSessions.attachRef(name, on: host)
+            tab.remoteSession = launches[name]?.remote ?? HostSessions.attachRef(name, on: host)
         }
         let group = shared.group(of: name).flatMap(group)
         mutate {
@@ -251,7 +251,7 @@ extension AppModel {
             return s.name.map { $0 == t.name } ?? (t.name == nil && t.onMac == s.onMac)
         }
         let after: @MainActor (Bool) -> Void = { [weak self] ok in
-            if ok { tabs.forEach { self?.closeTab($0) } }
+            if ok { tabs.forEach { self?.closeTab($0) }; self?.forgetLaunches([s.name].compactMap { $0 }) }
             self?.end(rest.dropFirst(), failed: ok ? failed : failed + [s], done: done)
         }
         if let name = s.name { (s.onMac == nil ? host : mac).kill(name, done: after) }
@@ -260,6 +260,7 @@ extension AppModel {
 
     /// Closed on another device, or its program exited: the rows go here too.
     func sessionsEnded(_ names: Set<String>) {
+        forgetLaunches(names)
         for tab in layout.windows.flatMap(\.tabs) {
             if let name = HostSessions.session(of: tab, live: liveRemote), names.contains(name) { sessionEnded(in: tab.id) }
         }
@@ -309,7 +310,7 @@ extension AppModel {
 
     /// Tells the iPhone and iPad where the remote host is, and where this Mac's own tmux
     /// sessions are (its Remote Login).
-    private func shareAddress() {
+    func shareAddress() {
         groupSync?.hostAddress = HostSessions.host.map { HostAddress(host: $0.address, user: $0.user ?? NSUserName()) }
         let app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
         guard let tailscale = Shell.which("tailscale") ?? (FileManager.default.isExecutableFile(atPath: app) ? app : nil) else { return }

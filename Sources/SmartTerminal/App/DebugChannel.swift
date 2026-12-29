@@ -62,6 +62,28 @@ final class DebugChannel {
             snapshot(to: a1)
         case "lock":
             AppLock.shared.lock()
+        case "pasteImage":
+            // ⌃V with this PNG on the clipboard, leaving the clipboard alone: pasteImage <file>
+            if let w = keyWindowID, let png = try? Data(contentsOf: URL(fileURLWithPath: a1)) {
+                DebugLog.write("pasteImage taken=\(model.pasteImageToHost(inWindow: w, image: png))")
+            }
+        case "launch":
+            // Picks an entry of the + menu by name, in the active tab's group: launch <template>
+            if let w = keyWindowID, let t = model.settings.menu.first(where: { $0.name == a1 }) {
+                model.launch(t, in: w, group: activeTab?.groupID)
+            }
+        case "settings":
+            // Opens a Settings pane and writes a picture of it: settings host|appearance|<template>/<tab> <file>
+            let part = a1.split(separator: "/").map(String.init)
+            if let tab = part.dropFirst().first.flatMap(TemplateTab.init) { model.templateTab = tab }
+            model.showSettings(["host": .host, "appearance": .appearance][a1]
+                ?? model.settings.menu.first { $0.name == part.first }.map { .template($0.id) })
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let v = NSApp.windows.first(where: { $0.title == "Settings" })?.contentView?.superview,
+                      let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a2))
+            }
         case "newTab":
             if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
         case "closeTab":
@@ -510,10 +532,10 @@ final class DebugChannel {
             let arrows: [UInt16: Int] = [123: NSLeftArrowFunctionKey, 124: NSRightArrowFunctionKey,
                                          125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey]
             if arrows[code] != nil { flags.formUnion([.function, .numericPad]) }
-            let chars = arrows[code].map { String(UnicodeScalar($0)!) } ?? ""
+            let chars = arrows[code].map { String(UnicodeScalar($0)!) } ?? (code == 9 ? "v" : "")
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                                            windowNumber: window.windowNumber, context: nil, characters: chars,
+                                            windowNumber: window.windowNumber, context: nil, characters: code == 9 && flags == .control ? "\u{16}" : chars,
                                             charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) {
                     NSApp.postEvent(e, atStart: false)
                 }

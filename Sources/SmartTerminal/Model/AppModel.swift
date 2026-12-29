@@ -56,6 +56,9 @@ final class AppModel {
     private(set) var titleBars: [UUID: TitleBarInfo] = [:]
     /// Claude Code sessions running in tabs.
     private(set) var agents: [UUID: AgentSnapshot] = [:]
+    /// Bumped whenever the terminal profile changes, so SwiftUI chrome that derives its colors
+    /// from the profile (sidebar tint, margins, blur) re-renders.
+    private(set) var profileRevision = 0
     /// Per window: the tabs it showed, for Back and Forward.
     private(set) var tabHistory: [UUID: TabHistory] = [:]
     /// Tabs holding a command Claude proposed, until it runs (see ProposedCommands.swift).
@@ -65,6 +68,14 @@ final class AppModel {
     /// Per-window sidebar state; windows never toggled follow the last toggle anywhere.
     private var sidebarOpen: [UUID: Bool] = [:]
     private var sidebarDefault = UserDefaults.standard.bool(forKey: "sidebarOpen")
+
+    /// The sessions templates started and that haven't ended, by shared name: how to make
+    /// one again after a reboot, with its environment and conversation (launches.json).
+    @ObservationIgnored var launches: [String: LaunchTemplate.Launch] = [:]
+    /// The remote host, the + menu (settings.json). Changed by `changeSettings` only.
+    var settings = LocalSettings()
+    var settingsPane = SettingsView.Pane.host
+    var templateTab = TemplateTab.session
 
     @ObservationIgnored let sessions = SessionRegistry()
     @ObservationIgnored let clipboard = ClipboardHistory()
@@ -92,8 +103,10 @@ final class AppModel {
         do {
             if let s = try LocalSettings.load(from: store.url.deletingLastPathComponent().appendingPathComponent("settings.json")) {
                 LocalSettings.current = s
+                settings = s
             }
         } catch { NSLog("settings.json can't be read, so no remote host: %@", String(describing: error)) }
+        loadLaunches()
         sessions.model = self
         clipboard.localSource = { [weak self] in
             guard let self, let wid = (NSApp.keyWindow as? TerminalWindow)?.windowID else { return nil }
@@ -156,6 +169,24 @@ final class AppModel {
     }
 
     var supportDirectory: URL { store.url.deletingLastPathComponent() }
+
+    // MARK: - Terminal profile (read from Terminal.app)
+
+    /// Every profile Terminal.app defines, for the picker in Settings.
+    var availableProfiles: [TerminalProfile] { TerminalAppImporter.allProfiles() }
+    /// The active profile's name, and Terminal's default (shown as "Default").
+    var activeProfileName: String { sessions.profile.name }
+    var terminalDefaultProfileName: String? { TerminalAppImporter.defaultName }
+
+    /// Pick a Terminal.app profile by name (nil = follow Terminal's default): persist it, apply
+    /// it to every open terminal, and refresh the chrome. Profiles are read-only here — edits
+    /// happen in Terminal → Settings → Profiles.
+    func selectTerminalProfile(_ name: String?) {
+        TerminalProfile.selectedName = name
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        sessions.setProfile(TerminalProfile.load(dark: dark))
+        profileRevision += 1
+    }
 
     /// Takes what just changed in the tabs into the shared groups.
     private func noteGroups() {
@@ -686,13 +717,31 @@ final class AppModel {
         }
     }
 
+    /// Types a template's command into its new tab. The tab is on its way in, so no
+    /// Resume bar and no second start when it is shown.
+    func run(_ command: String, remote: RemoteSessionRef? = nil, in tabID: UUID, cwd: String?) {
+        resumeLaunched.insert(tabID)
+        let session = sessions.session(for: tabID, cwd: cwd)
+        // By the way that leads to the host now, which may take a moment to find.
+        if let remote, let host = settings.host, host.matches(remote.host) {
+            self.host.reach.find(host) { [weak self, weak session] via in
+                guard let self, let session, sessions.existing(tabID) === session else { return }
+                session.view.send(txt: typed(remote.going(via: via, to: host).command, tab: tabID) + "\r")
+            }
+        } else {
+            session.view.send(txt: typed(command, tab: tabID) + "\r")
+        }
+    }
+
     func resumeAgent(_ tabID: UUID) {
         guard let recovery = recovery(tabID), let wid = windowID(containingTab: tabID),
               let tab = window(wid)?.tab(tabID) else { return }
-        resumeLaunched.insert(tabID)
         tmuxAlive[tabID] = nil
-        let session = sessions.session(for: tabID, cwd: tab.cwd)
-        session.view.send(txt: recovery.command(cwd: tab.cwd, tabID: tabID) + "\r") // the shell buffers it until its prompt is up
+        var command = recovery.command(cwd: tab.cwd, tabID: tabID)
+        if case .recreate(let t, _) = recovery, t.socketArgs.isEmpty, let l = launches[HostSessions.macPrefix + t.session] { command = l.command }
+        var remote: RemoteSessionRef?
+        if case .reconnect(let r) = recovery { remote = r }
+        run(command, remote: remote, in: tabID, cwd: tab.cwd) // the shell buffers it until its prompt is up
     }
 
     /// Every tab, in every window, that offers to resume or reattach.

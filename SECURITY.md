@@ -57,6 +57,13 @@ Useful context if you are assessing risk.
 - With a remote host in `settings.json`: `ssh <host>` with `tmux list-sessions`, about every
   10 seconds while the session list is on screen, and `tmux kill-session` there when you
   close such a session. Without one, no `ssh` of its own.
+- `ssh -G` and `nc -z` to the host's address, to see whether it answers, only when the host
+  has other names; then `ssh` to one of those, with strict checking against the host's own key.
+- `ssh` that writes the clipboard's image to `~/.cache/smart-terminal/` on the host, only when
+  you press `⌃V` in a session there that runs Claude Code. Never an image marked concealed.
+- What your templates say, typed into the new tab when you pick one from the + menu. For
+  Claude Code in tmux that includes a `SessionStart` hook, given on the command line, that
+  writes the conversation's id to `~/.local/state/smart-terminal/` on that machine.
 - `tmux attach`, or `tmux new-session` + `tmux send-keys` (with the resume command)
   + `tmux attach`, typed into a tab's shell, only when you press **Reattach** or
   **Resume in tmux**.

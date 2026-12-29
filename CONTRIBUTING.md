@@ -42,7 +42,10 @@ Sources/SmartTerminalCore/     no UI, fully unit-tested
   WindowLayout.swift           one window: every tab/group operation + invariants
   AppLayout.swift              all windows, cross-window moves, detach
   LayoutStore.swift            JSON persistence
-  LocalSettings.swift          settings.json: the remote host, your launchers
+  LocalSettings.swift          settings.json: the remote host and your templates
+  HostRoute.swift              the host's other names, for when its address doesn't answer
+  LaunchTemplate.swift         the + menu's entries and the command each one types
+  ClaudeOptions.swift          how a template starts Claude Code, and resumes after a reboot
   ShellTitle.swift             user@host:path title parsing
   ClaudeCode.swift             Claude titles, session files, transcripts, resume command
   TerminalImport.swift         import planning (group by folder)

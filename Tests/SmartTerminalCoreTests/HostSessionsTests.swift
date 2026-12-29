@@ -4,8 +4,8 @@ import Testing
 
 /// The one host every test that needs one uses: suites run side by side and the current
 /// settings are shared, so no test may set others.
-let testHost = RemoteHost(address: "devbox", aliases: ["devbox-lan"], folder: "~/work", command: "claude --verbose")
-func useTestHost() { LocalSettings.current = LocalSettings(host: testHost, launchers: ["work"]) }
+let testHost = RemoteHost(address: "devbox", aliases: ["devbox-lan"])
+func useTestHost() { LocalSettings.current = LocalSettings(host: testHost) }
 
 @Suite struct HostSessionsTests {
     init() { useTestHost() }
@@ -55,9 +55,9 @@ func useTestHost() { LocalSettings.current = LocalSettings(host: testHost, launc
         #expect(ref.host == "devbox")
         #expect(ref.session == "ipad-1")
         #expect(TabRecovery.make(agent: nil, tmux: nil, remote: ref) { _ in false } == .reconnect(ref))
-        #expect(ref.command == "ssh devbox -t 'tmux new-session -A -s ipad-1 '\\''cd ~/work && claude --verbose'\\'''")
+        #expect(ref.command == "ssh devbox -t 'tmux new-session -A -s ipad-1'")
         // A name the remote shell would split is quoted.
-        #expect(HostSessions.attachRef("a b", on: testHost).arguments.last?.hasPrefix("tmux new-session -A -s 'a b' ") == true)
+        #expect(HostSessions.attachRef("a b", on: testHost).arguments.last == "tmux new-session -A -s 'a b'")
     }
 
     /// A tab in tmux on the Mac has a shared name of its own; a host session comes first.
@@ -86,8 +86,6 @@ func useTestHost() { LocalSettings.current = LocalSettings(host: testHost, launc
         tab.remoteSession = HostSessions.attachRef("work", on: testHost)
         #expect(tab.displayTitle == "work")
         tab.autoTitle = "~ · ssh"
-        #expect(tab.displayTitle == "work")
-        tab.autoTitle = "work api" // one of your own launchers
         #expect(tab.displayTitle == "work")
         tab.autoTitle = "Fix the bug"
         #expect(tab.displayTitle == "Fix the bug")

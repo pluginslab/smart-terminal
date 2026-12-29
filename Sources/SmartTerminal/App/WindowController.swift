@@ -4,6 +4,8 @@ import SmartTerminalCore
 
 final class TerminalWindow: NSWindow {
     var windowID: UUID!
+    /// ⌃V in a terminal; true when the app took it (see ImagePaste.swift).
+    var onControlV: (() -> Bool)?
 
     /// Locked: the lock lies over the window, and a key aimed at a terminal behind
     /// it is dropped here (SwiftTerm's own key handling can't be overridden).
@@ -11,6 +13,9 @@ final class TerminalWindow: NSWindow {
         if AppLock.shared.locked, [.keyDown, .keyUp].contains(event.type), firstResponder is SmartTerminalView {
             return
         }
+        if event.type == .keyDown, !event.isARepeat, event.charactersIgnoringModifiers?.lowercased() == "v",
+           event.modifierFlags.intersection([.control, .command, .option, .shift]) == .control,
+           firstResponder is SmartTerminalView, onControlV?() == true { return }
         super.sendEvent(event)
     }
 }
@@ -34,6 +39,7 @@ final class WindowController: NSWindowController, NSWindowDelegate, NSToolbarDel
                                     styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                     backing: .buffered, defer: false)
         window.windowID = windowID
+        window.onControlV = { [weak model] in model?.pasteImageToHost(inWindow: windowID) ?? false }
         window.tabbingMode = .disallowed // we draw our own tabs
         window.isReleasedWhenClosed = false
         if model.sessions.profile.isTranslucent {
@@ -208,6 +214,42 @@ enum Confirm {
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
         return run(alert) == .alertFirstButtonReturn
+    }
+
+    /// Asks for what a template leaves open. Nil on Cancel.
+    @MainActor
+    static func start(_ template: LaunchTemplate, name: String?, folder: String?) -> (name: String, folder: String)? {
+        let alert = NSAlert()
+        alert.messageText = template.name
+        alert.informativeText = name != nil ? "A session that is already running opens as it is." : ""
+        func field(_ value: String?, _ placeholder: String) -> NSTextField? {
+            guard let value else { return nil }
+            let f = NSTextField(string: value)
+            f.placeholderString = placeholder
+            f.setAccessibilityLabel(placeholder)
+            f.widthAnchor.constraint(equalToConstant: 260).isActive = true
+            return f
+        }
+        let nameField = field(name, "Session name"), folderField = field(folder, "Folder")
+        let fields = [nameField, folderField].compactMap { $0 }
+        let stack = NSStackView(views: fields)
+        stack.orientation = .vertical
+        stack.frame.size = stack.fittingSize
+        alert.accessoryView = stack
+        nameField?.nextKeyView = folderField
+        alert.addButton(withTitle: "Start")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = fields.first
+        guard run(alert) == .alertFirstButtonReturn else { return nil }
+        return (nameField?.stringValue ?? "", folderField?.stringValue ?? "")
+    }
+
+    @MainActor
+    static func cantStart(_ template: LaunchTemplate, _ error: any Error) {
+        let alert = NSAlert()
+        alert.messageText = "“\(template.name)” can’t start"
+        alert.informativeText = error.localizedDescription
+        _ = run(alert)
     }
 
     /// Asks before closing rows ends their tmux sessions.

@@ -13,16 +13,16 @@ enum Shell {
     static let queue = DispatchQueue(label: "smartterminal.shell", qos: .utility, attributes: .concurrent)
 
     /// stdout of a successful run, nil if it couldn't start, exited non-zero or took
-    /// longer than `timeout` (it is killed then).
+    /// longer than `timeout` (it is killed then). `input`: a file for its stdin.
     @discardableResult
-    static func run(_ path: String, _ args: [String], environment: [String: String]? = nil,
+    static func run(_ path: String, _ args: [String], environment: [String: String]? = nil, input: String = "/dev/null",
                     timeout: TimeInterval = 10) -> String? {
         var out: [Int32] = [-1, -1]
         guard pipe(&out) == 0 else { return nil }
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 0, input, O_RDONLY, 0)
         posix_spawn_file_actions_adddup2(&actions, out[1], 1)
         posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
         posix_spawn_file_actions_addclose(&actions, out[0])

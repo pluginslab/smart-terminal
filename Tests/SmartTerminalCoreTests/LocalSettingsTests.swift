@@ -17,8 +17,8 @@ import Testing
     }
 
     @Test func readsTheFile() throws {
-        let s = try load(#"{"host":{"address":" devbox ","user":"me","folder":"","aliases":["devbox-lan"]},"launchers":["work"]}"#)
-        #expect(s == LocalSettings(host: RemoteHost(address: "devbox", user: "me", aliases: ["devbox-lan"]), launchers: ["work"]))
+        let s = try load(#"{"host":{"address":" devbox ","user":"me","aliases":["devbox-lan"]},"launchers":["gone since"]}"#)
+        #expect(s == LocalSettings(host: RemoteHost(address: "devbox", user: "me", aliases: ["devbox-lan"])))
         #expect(s?.host?.destination == "me@devbox")
     }
 
@@ -36,19 +36,5 @@ import Testing
         let ip = RemoteHost(address: "10.0.0.5")
         #expect(ip.matches("10.0.0.5") && !ip.matches("10.0.0.6") && !ip.matches("10"))
         #expect(ip.name == "10.0.0.5" && ip.destination == "10.0.0.5")
-    }
-
-    @Test func whatANewSessionRuns() {
-        func last(_ folder: String?, _ command: String?) -> String? {
-            let h = RemoteHost(address: "devbox", user: "me", folder: folder, command: command)
-            let ref = HostSessions.attachRef("s", on: h)
-            #expect(ref.host == "devbox" && ref.session == "s" && RemoteSessionRef.from(sshArguments: ref.arguments) == ref)
-            #expect(ref.arguments[1] == "me@devbox")
-            return ref.arguments.last
-        }
-        #expect(last(nil, nil) == "tmux new-session -A -s s")
-        #expect(last("~/my work", nil) == "tmux new-session -A -s s -c ~/'my work'")
-        #expect(last(nil, "htop") == "tmux new-session -A -s s 'htop'")
-        #expect(last("~", "claude") == "tmux new-session -A -s s 'cd ~ && claude'")
     }
 }

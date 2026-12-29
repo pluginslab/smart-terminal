@@ -56,7 +56,7 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
         // The command that connects says less than the session it connects to, which is
         // also its name while no tab shows it.
         if let session = remoteSession?.session ?? tmuxSession?.session,
-           (["ssh", "tmux"] + LocalSettings.current.launchers).contains(where: { autoTitle.hasPrefix($0 + " ") })
+           ["ssh ", "tmux "].contains(where: autoTitle.hasPrefix)
             || [" · tmux", " · ssh"].contains(where: autoTitle.hasSuffix) {
             return session
         }

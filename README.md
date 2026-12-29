@@ -72,8 +72,8 @@ work in both.
 | Action | How |
 | --- | --- |
 | New tab (next to the current one, same group, same folder) | `⌘T` |
-| New tab in a group (at its end, in its last tab's folder) | `+` above the session list with the group selected, or the colored `+` after the group in the strip |
-| New tab at the end, ungrouped | `+` with *All Sessions* or *Ungrouped* selected, or at the end of the strip |
+| New tab in a group (at its end, in its last tab's folder) | `+` above the session list with the group selected, or the colored `+` after the group in the strip, then pick a [template](#templates) |
+| New tab at the end, ungrouped | `+` with *All Sessions* or *Ungrouped* selected, or at the end of the strip, then pick a template |
 | Rename a tab | double-click it, or `⌘⇧I`. Enter saves, Esc cancels, empty restores the automatic name |
 | Put the tab in a new group, or edit its group | `⌥⌘G`, or right-click → *Add Tab to New Group* |
 | Collapse or expand a group (strip) | click its chip, or `⌥⌘C` |
@@ -88,6 +88,31 @@ work in both.
 | Reopen a closed window (its tabs and groups) | `⌘⇧T` |
 | Resume every Claude and tmux session after a restart | *Shell → Resume All Sessions* |
 | Font size, clear, find | `⌘+` `⌘-` `⌘0`, `⌘K`, `⌘F` |
+
+#### Templates
+
+`+` shows a menu of templates: *Shell*, *Claude* and *Claude in tmux* to begin with. Make
+your own in **Settings** (`⌘,`), where each has a page that says in a sentence what it
+does. A template says:
+
+- where it runs: this Mac or the [remote host](#claude-code-tabs), in a tmux session (which
+  outlives the tab) or straight in the tab;
+- the session's name and folder: fixed, asked for, or taken from the current tab;
+- what runs: Claude Code, or a shell or command of yours (`{name}` is the session's name);
+- for Claude Code, the model and effort, the **context window** (the model's own, or 200k),
+  **when to compact** (left to Claude Code, at a size, or never), how long the prompt cache
+  lives, permission prompts, and the account: a Claude subscription, Google Vertex AI, or
+  whatever is set up there;
+- variables to set or remove;
+- for the host, ports to forward; and a check to make first, with a warning if it fails;
+- folders it never starts in.
+
+The app types the whole command into the tab, so nothing has to be installed on the host.
+Commands are for a POSIX shell (zsh, bash). Variables are saved as plain text.
+
+A Claude session a template started in tmux comes back after a reboot: Reconnect makes it
+again with the same settings and goes on with its conversation. For that, a hook in the
+command notes the conversation's id in `~/.local/state/smart-terminal/` on that machine.
 
 **Dragging in the strip.** Where you drop a tab decides its group, the same way Chrome does:
 
@@ -152,27 +177,28 @@ command never runs again by itself. If the connection drops (sleep, Wi-Fi, the h
 tab keeps it and offers **Reconnect** right away; *Dismiss* forgets it.
 
 **A remote host.** Smart Terminal can list all tmux sessions of one other machine beside
-this Mac's own, whoever started them. Describe it in `settings.json` in the
-[support folder](#configuration) and restart the app:
+this Mac's own, whoever started them. Set it in **Settings → Remote Host**, or in
+`settings.json` in the [support folder](#configuration) while the app isn't running:
 
 ```json
 {
   "host": {
     "address": "server.example.com",
     "user": "me",
-    "aliases": ["server-lan"],
-    "folder": "~/work",
-    "command": "claude"
+    "aliases": ["server-lan"]
   }
 }
 ```
 
 Only `address` is required. It needs an SSH key that works without a prompt, or one your
-agent holds. `aliases` are other names your own `ssh` commands use for the same machine.
-`folder` and `command` are what a session starts with when it has to be made again. The
-iPhone and iPad apps get the address and user over iCloud, in builds signed for it.
-If you have commands of your own that connect to a session, name them in
-`"launchers": ["work"]` beside `host`, and their tabs are called after the session.
+agent holds. `aliases` are other names for the same machine, such as an entry in `~/.ssh/config`
+for its address at home. While the address doesn't answer (a VPN that is off), they are
+tried in order, and only a machine with the host key known for the address is accepted.
+The iPhone and iPad apps get the address and user over iCloud, in builds signed for it.
+
+**Images on the remote host.** Claude Code there can't see this Mac's clipboard. Press `⌃V`
+as you would here: the app stores the image on the host (`~/.cache/smart-terminal/`, for a
+week) and pastes its path, which Claude attaches.
 
 A **tmux** pill at the top right of a session row says it runs in tmux, and
 **tmux · host** for tmux over ssh. Hover it for the session's name.
