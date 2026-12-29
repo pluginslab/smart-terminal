@@ -718,20 +718,29 @@ final class AppModel {
 
     /// Types a template's command into its new tab. The tab is on its way in, so no
     /// Resume bar and no second start when it is shown.
-    func run(_ command: String, in tabID: UUID, cwd: String?) {
+    func run(_ command: String, remote: RemoteSessionRef? = nil, in tabID: UUID, cwd: String?) {
         resumeLaunched.insert(tabID)
-        sessions.session(for: tabID, cwd: cwd).view.send(txt: typed(command, tab: tabID) + "\r")
+        let session = sessions.session(for: tabID, cwd: cwd)
+        // By the way that leads to the host now, which may take a moment to find.
+        if let remote, let host = settings.host, host.matches(remote.host) {
+            self.host.reach.find(host) { [weak self, weak session] via in
+                guard let self, let session, sessions.existing(tabID) === session else { return }
+                session.view.send(txt: typed(remote.going(via: via, to: host).command, tab: tabID) + "\r")
+            }
+        } else {
+            session.view.send(txt: typed(command, tab: tabID) + "\r")
+        }
     }
 
     func resumeAgent(_ tabID: UUID) {
         guard let recovery = recovery(tabID), let wid = windowID(containingTab: tabID),
               let tab = window(wid)?.tab(tabID) else { return }
-        resumeLaunched.insert(tabID)
         tmuxAlive[tabID] = nil
-        let session = sessions.session(for: tabID, cwd: tab.cwd)
         var command = recovery.command(cwd: tab.cwd, tabID: tabID)
         if case .recreate(let t, _) = recovery, t.socketArgs.isEmpty, let l = launches[HostSessions.macPrefix + t.session] { command = l.command }
-        session.view.send(txt: typed(command, tab: tabID) + "\r") // the shell buffers it until its prompt is up
+        var remote: RemoteSessionRef?
+        if case .reconnect(let r) = recovery { remote = r }
+        run(command, remote: remote, in: tabID, cwd: tab.cwd) // the shell buffers it until its prompt is up
     }
 
     /// Every tab, in every window, that offers to resume or reattach.

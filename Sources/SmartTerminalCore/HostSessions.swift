@@ -104,22 +104,44 @@ public enum HostSessions {
     /// hangs on a dead network (ConnectTimeout). The connection is shared and kept for
     /// a while (`controlPath`): the key is a YubiKey, which signs for one ssh at a time,
     /// so a poll that connected afresh every few seconds could collide with yours.
-    public static func listArguments(on host: RemoteHost, controlPath: String) -> [String] {
-        sshArguments(host, controlPath: controlPath, "tmux list-sessions -F \(AgentSessionRef.shellQuote(RemoteTmuxSession.format)) || exit; "
+    public static func listArguments(on host: RemoteHost, via: HostRoute? = nil, controlPath: String) -> [String] {
+        sshArguments(host, via, controlPath: controlPath, "tmux list-sessions -F \(AgentSessionRef.shellQuote(RemoteTmuxSession.format)) || exit; "
             + namedClaudes)
     }
 
     /// Arguments for `ssh` that end the session `name` and what runs in it (see TmuxKill).
     /// Succeeds only when the session is gone afterwards.
-    public static func killArguments(_ name: String, on host: RemoteHost, controlPath: String) -> [String] {
-        sshArguments(host, controlPath: controlPath, TmuxKill.command(session: name)
+    public static func killArguments(_ name: String, on host: RemoteHost, via: HostRoute? = nil, controlPath: String) -> [String] {
+        sshArguments(host, via, controlPath: controlPath, TmuxKill.command(session: name)
             + "; ! tmux has-session -t \(TmuxKill.quote("=" + name)) 2>/dev/null")
     }
 
-    private static func sshArguments(_ host: RemoteHost, controlPath: String, _ command: String) -> [String] {
+    private static func sshArguments(_ host: RemoteHost, _ via: HostRoute?, controlPath: String, _ command: String) -> [String] {
         ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
          "-o", "ControlMaster=auto", "-o", "ControlPath=\(controlPath)", "-o", "ControlPersist=10m",
-         host.destination, command]
+         // A connection that went dead is noticed, not kept for hours.
+         "-o", "ServerAliveInterval=15"] + destination(host, via) + [command]
+    }
+
+    /// The host in an ssh command, by its own address or another way.
+    static func destination(_ host: RemoteHost, _ via: HostRoute?) -> [String] {
+        guard let via else { return [host.destination] }
+        return via.options + [(host.user.map { $0 + "@" } ?? "") + via.name]
+    }
+
+    /// Arguments for `ssh` that store the PNG on its input there and print the file's path;
+    /// only when a Claude runs in the session's front pane, else exit status 3. Ones older
+    /// than a week go.
+    public static func imageArguments(session: String, file: UUID, on host: RemoteHost, via: HostRoute? = nil, controlPath: String) -> [String] {
+        let script = #"""
+            t=$(tmux display-message -p -t "=$1:" '#{pane_tty}') && [ -n "$t" ] || exit 3
+            ps -t "${t#/dev/}" -o comm= | grep -qE '(^|/)claude$|(^|/)[0-9]+\.[0-9]+\.[0-9]+$' || exit 3
+            umask 077; d="$HOME/.cache/smart-terminal"; mkdir -p "$d" || exit 1
+            find "$d" -name 'clip-*.png' -mtime +7 -exec rm -f {} + 2>/dev/null
+            cat > "$d/clip-$2.png" && [ -s "$d/clip-$2.png" ] && printf %s "$d/clip-$2.png"
+            """#
+        return sshArguments(host, via, controlPath: controlPath,
+                            "sh -c \(TmuxKill.quote(script)) sh \(TmuxKill.quote(session)) \(file.uuidString)")
     }
 
     /// What a tab runs to attach to `name` (or, should it have just ended, to a new shell):

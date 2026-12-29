@@ -14,7 +14,7 @@ struct HostPane: View {
                 TextField("User name", text: $draft.user.orEmpty, prompt: Text("as in your ssh configuration"))
                 TextField("Other names", text: $aliases, prompt: Text("server-lan, 10.0.0.5"))
             } footer: {
-                Text("Its tmux sessions are listed beside this Mac’s. Needs an SSH key that works without a prompt. Other names are ones your own ssh commands use for the same machine. The iPhone and iPad apps get the address over iCloud.")
+                Text("Its tmux sessions are listed beside this Mac’s. Needs an SSH key that works without a prompt. Other names are ones your ssh configuration has for the same machine, such as its address at home: they are tried while the address doesn’t answer, and only a machine with the same host key is accepted. The iPhone and iPad apps get the address over iCloud.")
             }
             HStack {
                 if model.settings.host != nil {
@@ -239,7 +239,7 @@ private struct ClaudeSections: View {
         } header: { Text("Claude Code") }
         Section {
             Picker("Context window", selection: $options.context) {
-                Text("The model’s own (up to 1M)").tag(ClaudeOptions.Context.standard)
+                Text("The model’s full window (up to 1M)").tag(ClaudeOptions.Context.standard)
                 Text("200k").tag(ClaudeOptions.Context.k200)
             }
             Picker("Compact automatically", selection: $options.compact) {
@@ -251,6 +251,10 @@ private struct ClaudeSections: View {
                 TextField("Compact at", text: $options.compactAt, prompt: Text("200k"))
                 if ClaudeOptions.tokens(options.compactAt) == nil {
                     Text("Write 200k or 1M; 100k is the smallest.").font(.callout).foregroundStyle(.red)
+                } else {
+                    Text(options.context == .k200 ? "The conversation is summarized when it reaches this size, or 200k."
+                         : "The conversation is summarized when it reaches this size: what the window holds beyond it isn’t used.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
             }
             Picker("Prompt cache", selection: $options.cache) {

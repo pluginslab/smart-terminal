@@ -43,6 +43,7 @@ Sources/SmartTerminalCore/     no UI, fully unit-tested
   AppLayout.swift              all windows, cross-window moves, detach
   LayoutStore.swift            JSON persistence
   LocalSettings.swift          settings.json: the remote host and your templates
+  HostRoute.swift              the host's other names, for when its address doesn't answer
   LaunchTemplate.swift         the + menu's entries and the command each one types
   ClaudeOptions.swift          how a template starts Claude Code, and resumes after a reboot
   ShellTitle.swift             user@host:path title parsing

@@ -62,6 +62,11 @@ final class DebugChannel {
             snapshot(to: a1)
         case "lock":
             AppLock.shared.lock()
+        case "pasteImage":
+            // ⌃V with this PNG on the clipboard, leaving the clipboard alone: pasteImage <file>
+            if let w = keyWindowID, let png = try? Data(contentsOf: URL(fileURLWithPath: a1)) {
+                DebugLog.write("pasteImage taken=\(model.pasteImageToHost(inWindow: w, image: png))")
+            }
         case "launch":
             // Picks an entry of the + menu by name, in the active tab's group: launch <template>
             if let w = keyWindowID, let t = model.settings.menu.first(where: { $0.name == a1 }) {

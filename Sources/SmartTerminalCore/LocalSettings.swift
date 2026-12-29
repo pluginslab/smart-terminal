@@ -9,7 +9,8 @@ public struct RemoteHost: Codable, Equatable, Sendable {
     /// Without one, ssh decides (its config, else your login name).
     public var user: String?
     /// Other names your own ssh commands use for the same machine, say an entry in
-    /// ~/.ssh/config for its address at home. A tab on one of them is on this host.
+    /// ~/.ssh/config for its address at home. A tab on one of them is on this host, and they
+    /// are tried in order while the address doesn't answer (see HostRoute).
     public var aliases: [String]
 
     public init(address: String, user: String? = nil, aliases: [String] = []) {

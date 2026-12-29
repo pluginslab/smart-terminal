@@ -5,6 +5,8 @@
 - Templates for Claude Code set its model, effort, context window (the model's own or 200k), when it compacts (by itself, at a size, or never), prompt cache, permission prompts, and account (subscription, Google Vertex AI, or as set up there).
 - A Claude session started by a template in tmux goes on with its conversation when it is made again after a reboot, with nothing installed on the host.
 - Fixed: a command longer than 1024 bytes could be cut off when typed into a tab whose shell was still starting.
+- ⌃V pastes an image into Claude Code on the remote host: the app stores it there over ssh and pastes its path. With no image on the clipboard, or no Claude in the session, the key goes through as before.
+- When the remote host's address doesn't answer, the app tries its other names, for the session list, new sessions and Reconnect, and goes back once it does. Only a machine with the host's own key is accepted.
 - Settings ▸ Remote Host sets the host without editing `settings.json`, and takes effect at once.
 - Settings (⌘,): pick the terminal theme from a visual list of your macOS Terminal profiles (read live from Terminal, shown as previews). Picking one applies it to every open terminal at once; edit or add profiles in Terminal ▸ Settings ▸ Profiles.
 

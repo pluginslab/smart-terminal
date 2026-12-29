@@ -22,6 +22,7 @@ final class HostSessionStore {
     @ObservationIgnored var onRename: ((_ session: String, _ name: String) -> Void)?
     @ObservationIgnored private var renames = RenameTracker()
     @ObservationIgnored private var inFlight = false
+    @ObservationIgnored let reach = HostReach()
     @ObservationIgnored private var lastAsked = Date.distantPast
 
     /// Lists the host's sessions again. Every window's columns poll, so calls closer
@@ -31,7 +32,9 @@ final class HostSessionStore {
         guard let host = HostSessions.host, !inFlight, force || Date().timeIntervalSince(lastAsked) > 8, let ssh = Shell.which("ssh") else { return }
         inFlight = true
         lastAsked = Date()
-        let args = HostSessions.listArguments(on: host, controlPath: Self.controlPath())
+        if reach.isStale(host) { reach.find(host, force: true) { _ in } }
+        let via = reach.via
+        let args = HostSessions.listArguments(on: host, via: via, controlPath: Self.controlPath())
         Shell.queue.async {
             let output = Shell.run(ssh, args, timeout: 10)
             let listed = output.map(RemoteTmuxSession.parse)
@@ -40,6 +43,9 @@ final class HostSessionStore {
                 MainActor.assumeIsolated {
                     guard host == HostSessions.host else { return } // asked before it changed
                     self.received(listed)
+                    if listed == nil {
+                        self.reach.find(host) { if $0 != via { self.refresh(force: true) } }
+                    }
                     guard let claudes else { return }
                     for (session, name) in self.renames.observe(claudes) { self.onRename?(session, name) }
                 }
@@ -81,7 +87,7 @@ final class HostSessionStore {
             }
         }
         guard let host = HostSessions.host, let ssh = Shell.which("ssh") else { return done(false) }
-        let args = HostSessions.killArguments(name, on: host, controlPath: Self.controlPath())
+        let args = HostSessions.killArguments(name, on: host, via: reach.via, controlPath: Self.controlPath())
         Shell.queue.async {
             let ok = Shell.run(ssh, args, timeout: 15) != nil
             DispatchQueue.main.async {
@@ -122,7 +128,7 @@ final class HostSessionStore {
 
     /// The shared connection's socket. Under 104 bytes (the limit for a socket's
     /// path), and its folder must exist before ssh can create it.
-    private nonisolated static func controlPath() -> String {
+    nonisolated static func controlPath() -> String {
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh/cm").path
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])

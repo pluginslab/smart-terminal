@@ -4,6 +4,8 @@ import SmartTerminalCore
 
 final class TerminalWindow: NSWindow {
     var windowID: UUID!
+    /// ⌃V in a terminal; true when the app took it (see ImagePaste.swift).
+    var onControlV: (() -> Bool)?
 
     /// Locked: the lock lies over the window, and a key aimed at a terminal behind
     /// it is dropped here (SwiftTerm's own key handling can't be overridden).
@@ -11,6 +13,9 @@ final class TerminalWindow: NSWindow {
         if AppLock.shared.locked, [.keyDown, .keyUp].contains(event.type), firstResponder is SmartTerminalView {
             return
         }
+        if event.type == .keyDown, !event.isARepeat, event.charactersIgnoringModifiers == "v",
+           event.modifierFlags.intersection([.control, .command, .option, .shift]) == .control,
+           firstResponder is SmartTerminalView, onControlV?() == true { return }
         super.sendEvent(event)
     }
 }
@@ -34,6 +39,7 @@ final class WindowController: NSWindowController, NSWindowDelegate, NSToolbarDel
                                     styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                     backing: .buffered, defer: false)
         window.windowID = windowID
+        window.onControlV = { [weak model] in model?.pasteImageToHost(inWindow: windowID) ?? false }
         window.tabbingMode = .disallowed // we draw our own tabs
         window.isReleasedWhenClosed = false
         if model.sessions.profile.isTranslucent {

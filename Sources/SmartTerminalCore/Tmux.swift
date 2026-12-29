@@ -178,13 +178,15 @@ public struct RemoteSessionRef: Codable, Hashable, Sendable {
     public var command: String { arguments.map(AgentSessionRef.shellQuote).joined(separator: " ") }
 
     /// The host, for the Resume bar: the first argument that isn't an option or an option's value.
-    public var host: String? {
+    public var host: String? { destinationIndex.flatMap { arguments[$0].split(separator: "@").last.map(String.init) } }
+
+    var destinationIndex: Int? {
         let withValue = Set("BbcDEeFIiJLlmOoPpQRSWw".map { "-\($0)" })
         var i = 1
         while i < arguments.count {
             let a = arguments[i]
             if a.hasPrefix("-") { i += withValue.contains(a) ? 2 : 1; continue }
-            return a.split(separator: "@").last.map(String.init)
+            return i
         }
         return nil
     }

@@ -190,8 +190,14 @@ this Mac's own, whoever started them. Set it in **Settings → Remote Host**, or
 ```
 
 Only `address` is required. It needs an SSH key that works without a prompt, or one your
-agent holds. `aliases` are other names your own `ssh` commands use for the same machine.
+agent holds. `aliases` are other names for the same machine, such as an entry in `~/.ssh/config`
+for its address at home. While the address doesn't answer (a VPN that is off), they are
+tried in order, and only a machine with the host key known for the address is accepted.
 The iPhone and iPad apps get the address and user over iCloud, in builds signed for it.
+
+**Images on the remote host.** Claude Code there can't see this Mac's clipboard. Press `⌃V`
+as you would here: the app stores the image on the host (`~/.cache/smart-terminal/`, for a
+week) and pastes its path, which Claude attaches.
 
 A **tmux** pill at the top right of a session row says it runs in tmux, and
 **tmux · host** for tmux over ssh. Hover it for the session's name.

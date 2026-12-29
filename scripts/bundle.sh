@@ -59,6 +59,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${VERSION}</string>
     <key>CFBundleVersion</key><string>${BUILD}</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Smart Terminal connects to your remote host over SSH, also by its address on your own network.</string>
     <key>NSHumanReadableCopyright</key><string>© 2026 Pluginslab. MIT License.</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>

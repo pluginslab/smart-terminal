@@ -31,7 +31,7 @@ extension AppModel {
                 $0.update(windowID) { $0.addTab(tab, nextToActive: false) }
                 if let group { $0.place(tab: id, in: group, select: true) }
             }
-            if !l.command.isEmpty { run(l.command, in: id, cwd: tab.cwd) }
+            if !l.command.isEmpty { run(l.command, remote: l.remote, in: id, cwd: tab.cwd) }
         } catch { Confirm.cantStart(template, error) }
     }
 
