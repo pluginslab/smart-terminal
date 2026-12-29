@@ -529,10 +529,10 @@ final class DebugChannel {
             let arrows: [UInt16: Int] = [123: NSLeftArrowFunctionKey, 124: NSRightArrowFunctionKey,
                                          125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey]
             if arrows[code] != nil { flags.formUnion([.function, .numericPad]) }
-            let chars = arrows[code].map { String(UnicodeScalar($0)!) } ?? ""
+            let chars = arrows[code].map { String(UnicodeScalar($0)!) } ?? (code == 9 ? "v" : "")
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                                            windowNumber: window.windowNumber, context: nil, characters: chars,
+                                            windowNumber: window.windowNumber, context: nil, characters: code == 9 && flags == .control ? "\u{16}" : chars,
                                             charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) {
                     NSApp.postEvent(e, atStart: false)
                 }

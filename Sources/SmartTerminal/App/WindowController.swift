@@ -13,7 +13,7 @@ final class TerminalWindow: NSWindow {
         if AppLock.shared.locked, [.keyDown, .keyUp].contains(event.type), firstResponder is SmartTerminalView {
             return
         }
-        if event.type == .keyDown, !event.isARepeat, event.charactersIgnoringModifiers == "v",
+        if event.type == .keyDown, !event.isARepeat, event.charactersIgnoringModifiers?.lowercased() == "v",
            event.modifierFlags.intersection([.control, .command, .option, .shift]) == .control,
            firstResponder is SmartTerminalView, onControlV?() == true { return }
         super.sendEvent(event)
