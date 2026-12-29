@@ -2,18 +2,103 @@ import AppKit
 import SwiftUI
 import SmartTerminalCore
 
-/// Smart Terminal's Settings window.
+/// Smart Terminal's Settings window: one list on the left, one thing at a time on the right.
 struct SettingsView: View {
     @Bindable var model: AppModel
-    enum Pane: Hashable { case templates, host, appearance }
+    enum Pane: Hashable { case host, appearance, template(UUID) }
+
+    private var templates: [LaunchTemplate] { model.settings.menu }
 
     var body: some View {
-        TabView(selection: $model.settingsPane) {
-            Tab("New Sessions", systemImage: "plus", value: Pane.templates) { TemplatesPane(model: model) }
-            Tab("Remote Host", systemImage: "server.rack", value: Pane.host) { HostPane(model: model) }
-            Tab("Appearance", systemImage: "paintpalette", value: Pane.appearance) { AppearancePane(model: model) }
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                List(selection: Binding(get: { model.settingsPane }, set: { if let p = $0 { model.settingsPane = p } })) {
+                    Section("General") {
+                        Label("Remote Host", systemImage: "server.rack").tag(Pane.host)
+                        Label("Appearance", systemImage: "paintpalette").tag(Pane.appearance)
+                    }
+                    Section("Templates in the + Menu") {
+                        ForEach(templates) { t in
+                            Label {
+                                Text(t.name.isEmpty ? "Unnamed" : t.name)
+                            } icon: {
+                                Image(systemName: t.symbol).foregroundStyle(t.color?.color ?? .secondary)
+                            }
+                            .tag(Pane.template(t.id))
+                            .contextMenu {
+                                Button("Duplicate") { duplicate(t) }
+                                Button("Delete", role: .destructive) { remove(t.id) }
+                            }
+                        }
+                        .onMove { from, to in edit { $0.move(fromOffsets: from, toOffset: to) } }
+                    }
+                }
+                .listStyle(.sidebar)
+                Divider()
+                HStack {
+                    Button { add(LaunchTemplate(name: "New Template", tmux: true, claude: ClaudeOptions())) } label: { Label("New Template", systemImage: "plus") }
+                    Spacer()
+                    Menu {
+                        Button("Duplicate Template") { if let t = current { duplicate(t) } }
+                        Button("Delete Template", role: .destructive) { if let t = current { remove(t.id) } }
+                    } label: { Image(systemName: "ellipsis") }
+                        .menuIndicator(.hidden).fixedSize().disabled(current == nil).accessibilityLabel("Template Actions")
+                }
+                .buttonStyle(.borderless).padding(10)
+            }
+            .frame(width: 220)
+            Divider()
+            detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 680, idealWidth: 760, minHeight: 480, idealHeight: 620)
+        .frame(minWidth: 780, idealWidth: 860, minHeight: 520, idealHeight: 700)
+    }
+
+    @ViewBuilder private var detail: some View {
+        switch model.settingsPane {
+        case .host: HostPage(model: model)
+        case .appearance:
+            SettingsPage(title: "Appearance", about: "The colors and font of your terminals. They come from the profiles in Apple’s Terminal app.") {
+                AppearancePane(model: model)
+            }
+        case .template:
+            if let t = current {
+                TemplatePage(model: model, template: Binding(get: { current ?? t }, set: { new in
+                    edit { all in if let i = all.firstIndex(where: { $0.id == new.id }) { all[i] = new } }
+                }))
+                .id(t.id)
+            } else {
+                ContentUnavailableView("No Template", systemImage: "plus", description: Text("Pick one on the left, or make a new one."))
+            }
+        }
+    }
+
+    private var current: LaunchTemplate? {
+        if case .template(let id) = model.settingsPane { templates.first { $0.id == id } } else { nil }
+    }
+
+    private func edit(_ change: (inout [LaunchTemplate]) -> Void) {
+        var all = templates
+        change(&all)
+        model.changeSettings { $0.templates = all }
+    }
+    private func add(_ t: LaunchTemplate) {
+        edit { $0.append(t) }
+        model.templateTab = .session
+        model.settingsPane = .template(t.id)
+    }
+    private func duplicate(_ t: LaunchTemplate) {
+        var t = t
+        t.id = UUID()
+        t.name += " copy"
+        add(t)
+    }
+    private func remove(_ id: UUID) {
+        guard let i = templates.firstIndex(where: { $0.id == id }) else { return }
+        let wasShown = model.settingsPane == .template(id)
+        edit { $0.remove(at: i) }
+        guard wasShown else { return }
+        let next = templates.indices.contains(i) ? templates[i] : templates.last
+        model.settingsPane = next.map { .template($0.id) } ?? .host
     }
 }
 
@@ -28,10 +113,6 @@ private struct AppearancePane: View {
         let _ = model.profileRevision // keep the selected card in sync after a pick
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Profile")
-                    .font(.caption.weight(.semibold)).textCase(.uppercase)
-                    .foregroundStyle(.secondary).padding(.leading, 2)
-
                 if profiles.isEmpty {
                     Text("No Terminal profiles found.")
                         .font(.callout).foregroundStyle(.secondary)

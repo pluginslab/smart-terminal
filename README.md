@@ -92,7 +92,8 @@ work in both.
 #### Templates
 
 `+` shows a menu of templates: *Shell*, *Claude* and *Claude in tmux* to begin with. Make
-your own in **Settings → New Sessions** (`⌘,`). A template says:
+your own in **Settings** (`⌘,`), where each has a page that says in a sentence what it
+does. A template says:
 
 - where it runs: this Mac or the [remote host](#claude-code-tabs), in a tmux session (which
   outlives the tab) or straight in the tab;

@@ -74,7 +74,8 @@ final class AppModel {
     @ObservationIgnored var launches: [String: LaunchTemplate.Launch] = [:]
     /// The remote host, the + menu (settings.json). Changed by `changeSettings` only.
     var settings = LocalSettings()
-    var settingsPane = SettingsView.Pane.templates
+    var settingsPane = SettingsView.Pane.host
+    var templateTab = TemplateTab.session
 
     @ObservationIgnored let sessions = SessionRegistry()
     @ObservationIgnored let clipboard = ClipboardHistory()

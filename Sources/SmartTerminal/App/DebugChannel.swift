@@ -73,10 +73,13 @@ final class DebugChannel {
                 model.launch(t, in: w, group: activeTab?.groupID)
             }
         case "settings":
-            // Opens a Settings pane and writes a picture of it: settings templates|host|appearance <file>
-            model.showSettings(["host": .host, "appearance": .appearance][a1] ?? .templates)
+            // Opens a Settings pane and writes a picture of it: settings host|appearance|<template>/<tab> <file>
+            let part = a1.split(separator: "/").map(String.init)
+            if let tab = part.dropFirst().first.flatMap(TemplateTab.init) { model.templateTab = tab }
+            model.showSettings(["host": .host, "appearance": .appearance][a1]
+                ?? model.settings.menu.first { $0.name == part.first }.map { .template($0.id) })
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                guard let v = NSApp.windows.first(where: { $0.title == "Smart Terminal Settings" })?.contentView?.superview,
+                guard let v = NSApp.windows.first(where: { $0.title == "Settings" })?.contentView?.superview,
                       let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
                 v.cacheDisplay(in: v.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a2))

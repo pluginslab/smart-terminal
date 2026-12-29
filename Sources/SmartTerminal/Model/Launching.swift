@@ -93,8 +93,9 @@ extension AppModel {
         }
     }
 
-    func showSettings(_ pane: SettingsView.Pane) {
-        settingsPane = pane
+    /// Nil shows the first template.
+    func showSettings(_ pane: SettingsView.Pane? = nil) {
+        settingsPane = pane ?? settings.menu.first.map { .template($0.id) } ?? .host
         (NSApp.delegate as? AppDelegate)?.showSettings(nil)
     }
 }

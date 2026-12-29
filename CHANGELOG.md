@@ -1,7 +1,7 @@
 # Changelog
 
 ## [Unreleased]
-- Every + shows a menu of templates: Shell, Claude and Claude in tmux to begin with, and your own. A template says where a session runs (this Mac or the remote host), in tmux or straight in the tab, its name and folder, Claude Code or a command, environment variables to set or remove, ports to forward, a check to make first, and folders it never starts in. Edit them in Settings ▸ New Sessions. ⌘T still opens a plain shell.
+- Every + shows a menu of templates: Shell, Claude and Claude in tmux to begin with, and your own. A template says where a session runs (this Mac or the remote host), in tmux or straight in the tab, its name and folder, Claude Code or a command, environment variables to set or remove, ports to forward, a check to make first, and folders it never starts in. Edit them in Settings (⌘,), which lists them beside Remote Host and Appearance, explains each option, and shows how much of the context window is used before a conversation is summarized. ⌘T still opens a plain shell.
 - Templates for Claude Code set its model, effort, context window (the model's own or 200k), when it compacts (by itself, at a size, or never), prompt cache, permission prompts, and account (subscription, Google Vertex AI, or as set up there).
 - A Claude session started by a template in tmux goes on with its conversation when it is made again after a reboot, with nothing installed on the host.
 - Fixed: a command longer than 1024 bytes could be cut off when typed into a tab whose shell was still starting.

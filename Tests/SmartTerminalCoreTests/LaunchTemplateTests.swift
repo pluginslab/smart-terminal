@@ -166,3 +166,32 @@ import Testing
         #expect(try LocalSettings.load(from: url) == s)
     }
 }
+
+@Suite struct TemplateSummaryTests {
+    @Test func saysWhatItDoes() {
+        #expect(LaunchTemplate(name: "x").summary(host: nil) == "Opens a shell on this Mac, in the current tab’s folder. It ends when you close the tab.")
+        var c = ClaudeOptions()
+        c.model = "opus"; c.account = .vertex; c.compact = .at
+        var t = LaunchTemplate(name: "x", place: .host, tmux: true, folder: .fixed, path: "~/work", claude: c)
+        #expect(t.summary(host: "devbox") == "Starts Claude Code on devbox, in ~/work, using opus on Google Vertex AI. "
+            + "It keeps running when you disconnect. The conversation is summarized at 200k tokens.")
+        #expect(t.problem(host: nil, home: "/h") == LaunchTemplate.Problem.noHost.errorDescription)
+        #expect(t.problem(host: RemoteHost(address: "devbox"), home: "/h") == LaunchTemplate.Problem.noVertexProject.errorDescription)
+        t.claude = nil
+        #expect(t.problem(host: RemoteHost(address: "devbox"), home: "/h") == nil)
+    }
+
+    @Test func room() {
+        var c = ClaudeOptions()
+        #expect(c.room == (1_000_000, 400_000, true))
+        c.context = .k200
+        #expect(c.room == (200_000, 200_000, true))
+        c.compact = .at; c.compactAt = "500k"
+        #expect(c.room == (200_000, 200_000, false))
+        c.context = .standard
+        #expect(c.room == (1_000_000, 500_000, false))
+        c.compact = .never
+        #expect(c.room.compactsAt == nil)
+        #expect([200_000, 1_000_000, 1_500_000, 150_000].map(ClaudeOptions.short) == ["200k", "1M", "1.5M", "150k"])
+    }
+}

@@ -18,6 +18,8 @@ final class HostSessionStore {
     init(onMac: Bool = false) { self.onMac = onMac }
     /// The last listing failed (no network, Tailscale down, the key not there).
     private(set) var unreachable = false
+    /// The other name the host is reached by now; nil by its address.
+    private(set) var route: String?
     /// `/rename` in a Claude on the host: its tmux session and the new name.
     @ObservationIgnored var onRename: ((_ session: String, _ name: String) -> Void)?
     @ObservationIgnored private var renames = RenameTracker()
@@ -117,6 +119,7 @@ final class HostSessionStore {
 
     private func received(_ listed: [RemoteTmuxSession]?) {
         inFlight = false
+        if route != reach.via?.name { route = reach.via?.name }
         let now = (listed ?? []).sorted { $0.activity > $1.activity }
         if now != sessions { sessions = now }
         if unreachable != (listed == nil) { unreachable = listed == nil }

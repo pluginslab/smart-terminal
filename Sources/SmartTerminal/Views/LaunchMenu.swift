@@ -22,7 +22,7 @@ struct LaunchMenu<Label: View>: View {
                 .disabled(t.place == .host && model.settings.host == nil)
             }
             Divider()
-            Button("Edit Templates…") { model.showSettings(.templates) }
+            Button("Edit Templates…") { model.showSettings() }
         } label: { label }
         .menuStyle(.button)
         .buttonStyle(.plain)
