@@ -55,6 +55,21 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     public func group(_ id: UUID) -> TabGroup? { groups[id] }
     public func tabs(in groupID: UUID) -> [TerminalTab] { tabs.filter { $0.groupID == groupID } }
 
+    // MARK: Rooms membership (the single source of truth for who may talk to whom)
+
+    /// The talk-enabled group `tabID` is in, or nil when it is ungrouped or its group has
+    /// "Agents can talk freely" off. This, and `talkingRoommates`, define room membership.
+    public func talkingGroup(of tabID: UUID) -> TabGroup? {
+        guard let t = tab(tabID), let gid = t.groupID, let g = groups[gid], g.agentsCanTalk else { return nil }
+        return g
+    }
+
+    /// The other tabs that share `tabID`'s room — nil if `tabID` is not in a talk-enabled group.
+    public func talkingRoommates(of tabID: UUID) -> [TerminalTab]? {
+        guard let g = talkingGroup(of: tabID) else { return nil }
+        return tabs.filter { $0.groupID == g.id && $0.id != tabID }
+    }
+
     /// Groups in strip order.
     public var orderedGroups: [TabGroup] {
         var seen = Set<UUID>()
@@ -170,6 +185,11 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     public mutating func rename(tab id: UUID, to title: String?) {
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         updateTab(id) { $0.customTitle = (trimmed?.isEmpty ?? true) ? nil : trimmed }
+    }
+
+    /// Sets a tab's color override (nil clears it, so the tab inherits its group again).
+    public mutating func setTabColor(_ id: UUID, to color: GroupColor?) {
+        updateTab(id) { $0.color = color }
     }
 
     /// Removes a tab and returns it. Picks the right neighbour (else left) as new active.
@@ -305,7 +325,7 @@ public struct WindowLayout: Identifiable, Codable, Hashable, Sendable {
     /// The group is one known under another id; joins it when that one is here too.
     public mutating func renameGroup(_ id: UUID, to new: UUID) {
         guard id != new, let g = groups[id] else { return }
-        if groups[new] == nil { groups[new] = TabGroup(id: new, name: g.name, color: g.color, isCollapsed: g.isCollapsed) }
+        if groups[new] == nil { groups[new] = TabGroup(id: new, name: g.name, color: g.color, isCollapsed: g.isCollapsed, agentsCanTalk: g.agentsCanTalk) }
         for i in tabs.indices where tabs[i].groupID == id { tabs[i].groupID = new }
         normalize()
     }

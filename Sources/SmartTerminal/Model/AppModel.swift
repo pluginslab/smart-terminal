@@ -61,6 +61,9 @@ final class AppModel {
     /// Tabs holding a command Claude proposed, until it runs (see ProposedCommands.swift).
     var proposedCommands: [UUID: ProposedCommand] = [:]
     @ObservationIgnored let proposals = ProposalBook()
+    /// Rooms: inter-agent messages for talk-enabled groups (see AgentRooms.swift). Kept out
+    /// of observation so a peer message never redraws the tab strip, sidebar or terminal.
+    @ObservationIgnored let rooms = RoomBook()
 
     /// Per-window sidebar state; windows never toggled follow the last toggle anywhere.
     private var sidebarOpen: [UUID: Bool] = [:]
@@ -142,6 +145,7 @@ final class AppModel {
         let shown = Dictionary(layout.windows.map { ($0.id, $0.activeTabID) }, uniquingKeysWith: { a, _ in a })
         change(&layout)
         noteGroups()
+        reconcileRooms() // revoke room access for tabs/groups that just lost it
         for w in layout.windows where w.activeTabID != shown[w.id] ?? nil {
             if let t = w.activeTabID { tabHistory[w.id, default: TabHistory()].visit(t) }
         }
@@ -359,6 +363,11 @@ final class AppModel {
     func rename(tab tabID: UUID, to title: String?) {
         guard let wid = windowID(containingTab: tabID) else { return }
         update(wid) { $0.rename(tab: tabID, to: title) }
+    }
+
+    func setTabColor(_ tabID: UUID, to color: GroupColor?) {
+        guard let wid = windowID(containingTab: tabID) else { return }
+        update(wid) { $0.setTabColor(tabID, to: color) }
     }
 
     /// `/rename` in a Claude on supermaschine names the tabs showing its tmux session.
@@ -621,7 +630,9 @@ final class AppModel {
               let wid = windowID(containingTab: tabID), let w = window(wid), let tab = w.tab(tabID) else { return }
         markAttention(tabID, force: true)
         let group = tab.groupID.flatMap { w.group($0)?.name }
-        notifier?.post(needsInput ? .needsInput : .finished, tabID: tabID, title: tab.displayTitle, group: group,
+        let providerName = AgentProviderCatalog.provider(for: agent.providerID)?.shortName ?? "Agent"
+        notifier?.post(needsInput ? .needsInput : .finished, tabID: tabID, providerName: providerName,
+                       title: tab.displayTitle, group: group,
                        detail: needsInput ? (agent.waitingFor.map { "Waiting: \($0)" } ?? agent.lastPrompt) : agent.lastPrompt)
     }
 
