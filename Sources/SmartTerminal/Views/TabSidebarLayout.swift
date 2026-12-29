@@ -15,7 +15,7 @@ enum TabLayout: String {
 }
 
 /// What the left column has selected; the middle column lists its tabs, and
-/// supermaschine's sessions that belong there but aren't open in a tab.
+/// The running sessions that belong there but aren't open in a tab.
 enum TabCategory: Hashable {
     case all, ungrouped, group(UUID)
 
@@ -240,7 +240,7 @@ private struct CategoryRow: View {
     let title: String
     let icon: CategoryIcon
     let tabs: [TerminalTab]
-    /// Sessions on supermaschine that belong here and no tab shows; counted with the tabs.
+    /// Running sessions that belong here and no tab shows; counted with the tabs.
     var unopened = 0
     let model: AppModel
     let selected: Bool
@@ -489,8 +489,8 @@ private struct SessionList: View {
                             Divider().overlay(palette?.line ?? .clear).padding(.horizontal, 12)
                         }
                     }
-                    if category == .ungrouped, model.host.unreachable {
-                        Text("\(HostSessions.host) can’t be reached, so its sessions aren’t listed.")
+                    if category == .ungrouped, model.host.unreachable, let host = HostSessions.host {
+                        Text("\(host.name) can’t be reached, so its sessions aren’t listed.")
                             .font(.callout).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12).padding(.vertical, 9)
@@ -774,7 +774,7 @@ private struct UnopenedRow: View {
         .onHover { hovering = $0 }
         .onChange(of: model.currentDrag) { _, _ in hovering = false }
         .onTapGesture { model.openSession(session.name, in: windowID) }
-        .help("Connect to “\(HostSessions.tmuxName(session.name))” on \(HostSessions.isOnMac(session.name) ? "this Mac" : HostSessions.host)")
+        .help("Connect to “\(HostSessions.tmuxName(session.name))” on \(HostSessions.place(of: session.name))")
         .contextMenu {
             Button("Connect") { model.openSession(session.name, in: windowID) }
             Divider()

@@ -14,14 +14,19 @@ enum TabCategory: Hashable {
 /// your other devices over iCloud.
 @MainActor @Observable
 final class PadModel {
-    let host = Host(address: "supermaschine", user: "pluginslab")
+    /// The remote host: the one typed in here, else the one the Mac app shares over iCloud.
+    private(set) var host: Host?
     /// The MacBook's own tmux sessions, over its Remote Login; there while it's awake.
     /// Nil until the Mac app has shared its address over iCloud.
     private(set) var mac: Host?
     var hosts: [Host] { [host, mac].compactMap { $0 } }
+    /// Where + starts a session and the setup card points; the Mac when there is no remote host.
+    var primary: Host? { host ?? mac }
+    /// The remote host's address is being typed in.
+    var editingHost = false
 
     /// The host a session lives on, from its name's prefix.
-    func host(of session: String) -> Host { session.hasPrefix(HostSessions.macPrefix) ? mac ?? host : host }
+    func host(of session: String) -> Host? { session.hasPrefix(HostSessions.macPrefix) ? mac : host }
 
     /// Shown in an alert: a session that couldn't be made, and why.
     var problem: String?
@@ -121,7 +126,7 @@ final class PadModel {
 
     init() {
         load()
-        followRenames(on: host)
+        findHost()
         startGroupSync()
     }
 
@@ -155,12 +160,12 @@ final class PadModel {
         if let t = customTitles[s.name], !t.isEmpty { return t }
         if let n = s.agentName { return n }
         if s.agent != nil, !s.title.isEmpty { return s.title }
-        return host(of: s.name).tmuxName(s.name)
+        return HostSessions.tmuxName(s.name)
     }
 
     func pane(for session: String) -> TerminalPane {
         if let p = panes[session] { return p }
-        let p = TerminalPane(session: session, tmuxName: host(of: session).tmuxName(session))
+        let p = TerminalPane(session: session, tmuxName: HostSessions.tmuxName(session))
         panes[session] = p
         return p
     }
@@ -174,8 +179,9 @@ final class PadModel {
 
     func dictate(_ session: String) {
         let path = sessions.first { $0.name == session }?.path
-        // The configs are on supermaschine; the folder's context is on the pane's own host.
-        dictation.toggle(host: host, contextHost: host(of: session), pane: pane(for: session),
+        guard let configs = primary else { return }
+        // The configs are on the remote host; the folder's context is on the pane's own host.
+        dictation.toggle(host: configs, contextHost: host(of: session), pane: pane(for: session),
                          commandIn: voiceCommands(in: session) ? path : nil)
     }
 
@@ -186,9 +192,9 @@ final class PadModel {
         for p in panes.values where p.state == .ended { p.detach() }
     }
 
-    /// A new session on supermaschine, or on the MacBook (`on: mac`).
+    /// A new session on the remote host, or on the Mac (`on: mac`).
     func newSession(on target: Host? = nil) {
-        let h = target ?? host
+        guard let h = target ?? primary else { editingHost = true; return }
         let taken = Set(sessions.map(\.name))
         let base = UIDevice.current.userInterfaceIdiom == .phone ? "iphone" : "ipad"
         var n = 1
@@ -220,12 +226,12 @@ final class PadModel {
         }
         panes[session]?.detach()
         panes[session] = nil
-        // It keeps its group: a tab on the Mac may reconnect to it, and cc-super starts
+        // It keeps its group: a tab on the Mac may reconnect to it, and scripts start
         // sessions under the same names again.
         customTitles[session] = nil
         save()
         let h = host(of: session)
-        Task { await h.kill(session) }
+        Task { await h?.kill(session) }
     }
 
     /// `/rename` in Claude names its session here too, over a name given before.
@@ -376,17 +382,51 @@ final class PadModel {
         syncGroups()
     }
 
+    private static let hostKey = "remoteHost"
+
+    /// The host typed in on this device; it wins over the Mac's.
+    private(set) var typedHost: HostAddress? {
+        get { UserDefaults.standard.data(forKey: Self.hostKey).flatMap { try? JSONDecoder().decode(HostAddress.self, from: $0) } }
+        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.hostKey) }
+    }
+
+    /// The one the Mac shares, for the form.
+    var sharedHost: HostAddress? { groupSync?.hostAddress }
+
+    /// Nil goes back to the Mac's.
+    func setHost(_ address: HostAddress?) {
+        typedHost = address
+        editingHost = false
+        findHost()
+    }
+
+    /// Takes on the remote host's address, typed or shared, and connects once the app has started.
+    private func findHost() {
+        let a = typedHost ?? groupSync?.hostAddress
+        guard host?.address != a?.host || host?.user != a?.user else { return }
+        if let host {
+            host.disconnect()
+            // The panes are on the old one's connection.
+            for name in panes.keys where !HostSessions.isOnMac(name) { panes[name]?.detach(); panes[name] = nil }
+            if let s = selected, !HostSessions.isOnMac(s) { selected = nil }
+        }
+        host = a.map { Host(address: $0.host, user: $0.user) }
+        host.map(followRenames)
+        if macWatcher != nil { host?.connect() }
+    }
+
     /// Takes on the address the Mac shared, and connects to it once the app has started.
     private func findMac() {
         guard let a = groupSync?.macAddress, mac?.address != a.host || mac?.user != a.user else { return }
         mac?.disconnect()
-        mac = Host(address: a.host, user: a.user, name: "MacBook", prefix: HostSessions.macPrefix, sleeps: true)
+        mac = Host(address: a.host, user: a.user, name: "Mac", prefix: HostSessions.macPrefix, sleeps: true)
         mac.map(followRenames)
         if macWatcher != nil { mac?.connect() }
     }
 
     private func syncGroups() {
         guard let groupSync else { return }
+        findHost()
         findMac()
         let mine = snapshot
         let result = groupSync.sync(mine)

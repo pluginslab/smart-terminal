@@ -33,6 +33,15 @@ public struct MacAddress: Codable, Equatable, Sendable {
     }
 }
 
+/// The remote host as the Mac shares it, so the iPhone and iPad list its sessions
+/// without being set up.
+public struct HostAddress: Codable, Equatable, Sendable {
+    static let key = "remote.address"
+    public var host: String
+    public var user: String
+    public init(host: String, user: String) { self.host = host; self.user = user }
+}
+
 /// How a snapshot is laid out in the cloud: a key per group and per session, so two
 /// devices changing different ones at once don't overwrite each other.
 enum GroupRecords {
@@ -112,12 +121,25 @@ public final class GroupSync {
 
     /// The Mac's address, as it last shared it.
     public var macAddress: MacAddress? {
-        get { cloud.values[MacAddress.key].flatMap { try? JSONDecoder().decode(MacAddress.self, from: Data($0.utf8)) } }
-        set {
-            guard let newValue, newValue != macAddress, let d = try? JSONEncoder().encode(newValue) else { return }
-            cloud.set(String(decoding: d, as: UTF8.self), forKey: MacAddress.key)
-            cloud.synchronize()
-        }
+        get { value(MacAddress.key) }
+        set { share(newValue, MacAddress.key) }
+    }
+
+    /// The remote host, as the Mac last shared it.
+    public var hostAddress: HostAddress? {
+        get { value(HostAddress.key) }
+        set { share(newValue, HostAddress.key) }
+    }
+
+    private func value<T: Decodable>(_ key: String) -> T? {
+        cloud.values[key].flatMap { try? JSONDecoder().decode(T.self, from: Data($0.utf8)) }
+    }
+
+    /// Nil shares nothing, and leaves what another Mac may have shared.
+    private func share<T: Codable & Equatable>(_ new: T?, _ key: String) {
+        guard let new, new != value(key), let d = try? JSONEncoder().encode(new) else { return }
+        cloud.set(String(decoding: d, as: UTF8.self), forKey: key)
+        cloud.synchronize()
     }
 
     public func sync(_ local: GroupSnapshot) -> GroupMerge.Result {

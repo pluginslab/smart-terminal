@@ -218,12 +218,12 @@ final class DebugChannel {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.045) { session.view.send(txt: String(c)) }
             }
         case "moveSession":
-            // Drops a session of supermaschine's on a group by name, or ("-") on Ungrouped:
+            // Drops a session of the remote host's on a group by name, or ("-") on Ungrouped:
             // moveSession <session> <group>. Only notes it; nothing is opened.
             guard let w = keyWindowID else { return }
             model.performDrop(.session(a1), into: w, at: model.displayedGroups(in: w).first { $0.name == a2 }.map { .intoGroup($0.id) } ?? .end)
         case "placeSession":
-            // Drops a session of supermaschine's right before another: placeSession <session> <other>.
+            // Drops a session of the remote host's right before another: placeSession <session> <other>.
             guard let w = keyWindowID else { return }
             let target = model.tab(showing: a2).map { DropTarget.beforeTab($0.1) } ?? .beforeSession(a2)
             model.performDrop(model.tab(showing: a1).map { .tab($0.1) } ?? .session(a1), into: w, at: target)
@@ -241,7 +241,7 @@ final class DebugChannel {
             }.joined(separator: "\n")
             try? text.write(toFile: a1, atomically: true, encoding: .utf8)
         case "openSession":
-            // Clicks a session of supermaschine's in the list: attaches to it for real.
+            // Clicks a session of the remote host's in the list: attaches to it for real.
             if let w = keyWindowID { model.openSession(a1, in: w) }
         case "killSession":
             // Ends a session (shared name) for real, without the question.
@@ -408,12 +408,12 @@ final class DebugChannel {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.045) { session.view.send(txt: String(c)) }
             }
         case "moveSession":
-            // Drops a session of supermaschine's on a group by name, or ("-") on Ungrouped:
+            // Drops a session of the remote host's on a group by name, or ("-") on Ungrouped:
             // moveSession <session> <group>. Only notes it; nothing is opened.
             guard let w = keyWindowID else { return }
             model.performDrop(.session(a1), into: w, at: model.displayedGroups(in: w).first { $0.name == a2 }.map { .intoGroup($0.id) } ?? .end)
         case "placeSession":
-            // Drops a session of supermaschine's right before another: placeSession <session> <other>.
+            // Drops a session of the remote host's right before another: placeSession <session> <other>.
             guard let w = keyWindowID else { return }
             let target = model.tab(showing: a2).map { DropTarget.beforeTab($0.1) } ?? .beforeSession(a2)
             model.performDrop(model.tab(showing: a1).map { .tab($0.1) } ?? .session(a1), into: w, at: target)
@@ -431,7 +431,7 @@ final class DebugChannel {
             }.joined(separator: "\n")
             try? text.write(toFile: a1, atomically: true, encoding: .utf8)
         case "openSession":
-            // Clicks a session of supermaschine's in the list: attaches to it for real.
+            // Clicks a session of the remote host's in the list: attaches to it for real.
             if let w = keyWindowID { model.openSession(a1, in: w) }
         case "killSession":
             // Ends a session (shared name) for real, without the question.

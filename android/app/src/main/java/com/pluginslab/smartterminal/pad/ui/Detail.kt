@@ -31,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,22 +62,23 @@ import com.pluginslab.smartterminal.pad.remote.TerminalPane
 fun DetailColumn(model: PadModel, portrait: Boolean, overlaid: Boolean, onLock: () -> Unit, modifier: Modifier) {
     val host = model.host
     val name = model.selected?.takeIf { n -> model.sessions.any { it.name == n } }
-    val connected = host.state == Host.State.Connected
+    val connected = host?.state == Host.State.Connected
     Column(modifier.background(Palette.head).windowInsetsPadding(WindowInsets.statusBars)) {
         Header(model, overlaid, name, onLock)
         Box(Modifier.weight(1f).fillMaxWidth().background(Palette.terminal), contentAlignment = Alignment.Center) {
             when {
-                connected && name != null -> key(name) { Terminal(model.pane(name)) }
+                host == null || model.editingHost -> HostCard(model)
+                connected && name != null -> key(host, name) { Terminal(model.pane(name, host)) }
                 connected -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Filled.Terminal, null, tint = Palette.secondary, modifier = Modifier.padding(bottom = 8.dp))
                     Text("No Session", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text("Pick a session, or + for a new one.", color = Palette.secondary)
                 }
-                else -> ConnectCard(host)
+                else -> ConnectCard(model, host)
             }
         }
         // On top of the on-screen keyboard while that's up, as on the iPad.
-        if (connected && name != null) KeyBar(model, name, portrait, keyboardUp = WindowInsets.isImeVisible)
+        if (host != null && connected && name != null && !model.editingHost) KeyBar(model, host, name, portrait, keyboardUp = WindowInsets.isImeVisible)
         else Spacer(Modifier.windowInsetsPadding(WindowInsets.ime))
     }
 }
@@ -100,8 +102,8 @@ private fun Header(model: PadModel, overlaid: Boolean, name: String?, onLock: ()
             Column(Modifier.weight(1f)) {
                 if (s != null) {
                     Text(model.title(s), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(s.path.replace("/home/${model.host.user}", "~"), color = Palette.secondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.StartEllipsis)
-                } else Text(model.host.displayName, color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(s.path.replace("/home/${model.host?.user}", "~"), color = Palette.secondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                } else Text(model.host?.displayName ?: "Smart Terminal", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
             HeaderButton(Icons.Filled.Lock, "Lock Smart Terminal", onClick = onLock)
             // No close button here: closing kills the tmux session on the host (and the Claude
@@ -122,7 +124,7 @@ private fun Terminal(pane: TerminalPane) {
 
 /** Shown until the host accepts this tablet: its public key to add, and the error. */
 @Composable
-private fun ConnectCard(host: Host) {
+private fun ConnectCard(model: PadModel, host: Host) {
     val ctx = LocalContext.current
     val key = remember { DeviceKey.publicKeyLine(ctx) }
     var copied by remember { mutableStateOf(false) }
@@ -145,6 +147,32 @@ private fun ConnectCard(host: Host) {
                 copied = true
             }) { Text(if (copied) "Copied" else "Copy Key") }
             Button({ host.connect() }, enabled = host.state != Host.State.Connecting) { Text("Connect") }
+            OutlinedButton({ model.editingHost = true }) { Text("Change Host") }
+        }
+    }
+}
+
+/** Asks for the host: shown first when there is none, and to change it later. */
+@Composable
+private fun HostCard(model: PadModel) {
+    val current = model.host
+    var address by remember { mutableStateOf(current?.address ?: "") }
+    var user by remember { mutableStateOf(current?.user ?: "") }
+    var fallback by remember { mutableStateOf(current?.fallback ?: "") }
+    val (a, u, f) = listOf(address.trim(), user.trim(), fallback.trim())
+    Column(Modifier.widthIn(max = 560.dp).padding(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Dns, null, tint = Palette.text); Spacer(Modifier.width(8.dp))
+            Text("Remote Host", color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text("A computer with tmux that this tablet can reach over SSH.", color = Palette.secondary, fontSize = 14.sp)
+        OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Address") })
+        OutlinedTextField(user, { user = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("User name") })
+        OutlinedTextField(fallback, { fallback = it }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Other address when that name isn't found (optional)") })
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button({ model.setHost(a, u, f.ifEmpty { null }) }, enabled = Host.isValid(a, u) && (f.isEmpty() || Host.isValid(f, u))) { Text("Connect") }
+            if (current != null) OutlinedButton({ model.editingHost = false }) { Text("Cancel") }
         }
     }
 }

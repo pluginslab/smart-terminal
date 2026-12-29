@@ -14,7 +14,7 @@ protocol WindowManaging: AnyObject {
 enum DragPayload: Equatable {
     case tab(UUID)
     case group(UUID)
-    /// A session on supermaschine no tab is showing.
+    /// A running tmux session no tab is showing.
     case session(String)
 }
 
@@ -89,6 +89,11 @@ final class AppModel {
         self.layout = store.load() ?? AppLayout()
         self.shared = (try? Data(contentsOf: store.url.deletingLastPathComponent().appendingPathComponent("groups.json")))
             .flatMap { try? JSONDecoder().decode(GroupSnapshot.self, from: $0) } ?? GroupSnapshot()
+        do {
+            if let s = try LocalSettings.load(from: store.url.deletingLastPathComponent().appendingPathComponent("settings.json")) {
+                LocalSettings.current = s
+            }
+        } catch { NSLog("settings.json can't be read, so no remote host: %@", String(describing: error)) }
         sessions.model = self
         clipboard.localSource = { [weak self] in
             guard let self, let wid = (NSApp.keyWindow as? TerminalWindow)?.windowID else { return nil }
@@ -362,7 +367,7 @@ final class AppModel {
         update(wid) { $0.rename(tab: tabID, to: title) }
     }
 
-    /// `/rename` in a Claude on supermaschine names the tabs showing its tmux session.
+    /// `/rename` in a Claude on the remote host names the tabs showing its tmux session.
     func hostSessionRenamed(_ session: String, to name: String) {
         for tab in layout.windows.flatMap(\.tabs)
         where HostSessions.sessions(of: tab, live: liveRemote).first == session {
@@ -436,7 +441,7 @@ final class AppModel {
         requestClose(tabs: members.map(\.id), sessions: others, what: "this group") { [weak self] all in
             guard let self else { return }
             // Sessions still running, or on a host that can't be asked, keep the group.
-            if all, !host.unreachable || !shared.sessions.contains(where: { $0.value == groupID && !HostSessions.isOnMac($0.key) }) {
+            if all, HostSessions.host != nil && !host.unreachable || !shared.sessions.contains(where: { $0.value == groupID && !HostSessions.isOnMac($0.key) }) {
                 ungroup(groupID)
             }
         }

@@ -54,6 +54,9 @@ Useful context if you are assessing risk.
 - `tmux list-clients -F …`, at most once a second while a tmux client is
   in front of a tab, to learn which pane it shows; `tmux has-session` once for a tab
   whose saved tmux session it offers to re-attach.
+- With a remote host in `settings.json`: `ssh <host>` with `tmux list-sessions`, about every
+  10 seconds while the session list is on screen, and `tmux kill-session` there when you
+  close such a session. Without one, no `ssh` of its own.
 - `tmux attach`, or `tmux new-session` + `tmux send-keys` (with the resume command)
   + `tmux attach`, typed into a tab's shell, only when you press **Reattach** or
   **Resume in tmux**.

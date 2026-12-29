@@ -6,7 +6,7 @@ of the tile, with the sparkle from "Ai Spark Prompt Fill" cut into the glyph's c
   scripts/make-brand-icon.py [layout-window-left-sidebar-fill|tab-group-fill] > Resources/AppIcon.svg
   scripts/render-icon.sh       # then AppIcon.png and AppIcon.icns
 
-Glyphs: Resources/icon-src/*.svg (Streamline, licensed to hi@pluginslab.com). They and the
+Glyphs: Resources/icon-src/*.svg (Streamline, licensed). They and the
 SVG made from them stay out of git (the repo is public); only the rendered AppIcon.png,
 AppIcon-art.png and AppIcon.icns are committed. Get the three glyphs again with a
 signed-in Streamline MCP: ico_7b6bKQY4QWW5K1Yv, ico_y8xds3DkHTrSCJnT, ico_KVIrSmsZdHwK52ye.

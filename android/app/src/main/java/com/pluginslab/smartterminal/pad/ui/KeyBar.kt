@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pluginslab.smartterminal.pad.dictation.Dictation
 import com.pluginslab.smartterminal.pad.model.PadModel
+import com.pluginslab.smartterminal.pad.remote.Host
 import kotlin.math.abs
 
 /**
@@ -89,8 +90,8 @@ import kotlin.math.abs
  * command mode, then the model's answer). Sits on the on-screen keyboard while that's up.
  */
 @Composable
-fun KeyBar(model: PadModel, session: String, portrait: Boolean, keyboardUp: Boolean) {
-    val pane = model.pane(session)
+fun KeyBar(model: PadModel, host: Host, session: String, portrait: Boolean, keyboardUp: Boolean) {
+    val pane = model.pane(session, host)
     val d = model.dictation
     val busy = d.isActive
     // However the keyboard goes (its key, the back gesture) or the session changes, a

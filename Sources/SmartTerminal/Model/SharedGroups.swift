@@ -13,7 +13,7 @@ extension DropTarget {
 }
 
 /// The groups as every device sees them (iCloud), and the running sessions in them.
-/// A row is a running tmux session, on supermaschine or this Mac (or a tab with a plain
+/// A row is a running tmux session, on the remote host or this Mac (or a tab with a plain
 /// shell): connected or not it is the same row, and closing it ends the session.
 /// The windows hold the tabs and their groups; `shared` also has the groups no tab is
 /// in and the group of each session that isn't open. See GroupTracker for how a change
@@ -34,7 +34,7 @@ extension AppModel {
             ?? shared.groups[id].map { TabGroup(id: id, name: $0.name, color: $0.color) }
     }
 
-    /// The running tmux sessions, on supermaschine and on this Mac.
+    /// The running tmux sessions, on the remote host and on this Mac.
     var runningSessions: [RemoteTmuxSession] { host.sessions + mac.sessions }
 
     /// Running sessions no tab is showing, that belong in this list.
@@ -108,7 +108,7 @@ extension AppModel {
 
     // MARK: - Sessions
 
-    /// The tab (and its window) attached to, or reconnecting to, this session on supermaschine.
+    /// The tab (and its window) attached to, or reconnecting to, this session on the remote host.
     func tab(showing name: String) -> (UUID, UUID)? {
         for w in layout.windows {
             if let t = w.tabs.first(where: { HostSessions.sessions(of: $0, live: liveRemote).contains(name) }) {
@@ -127,13 +127,13 @@ extension AppModel {
             if wid != windowID { windows?.focusWindow(for: wid) }
             return
         }
-        guard window(windowID) != nil else { return }
+        guard window(windowID) != nil, HostSessions.isOnMac(name) || HostSessions.host != nil else { return }
         var tab = TerminalTab(customTitle: closedTab(on: name)?.customTitle,
                               autoTitle: HostSessions.tmuxName(name), cwd: TerminalSession.homeDirectory)
         if HostSessions.isOnMac(name) {
             tab.tmuxSession = TmuxSessionRef(session: HostSessions.tmuxName(name))
-        } else {
-            tab.remoteSession = HostSessions.attachRef(name)
+        } else if let host = HostSessions.host {
+            tab.remoteSession = HostSessions.attachRef(name, on: host)
         }
         let group = shared.group(of: name).flatMap(group)
         mutate {
@@ -161,7 +161,7 @@ extension AppModel {
         /// Set for one on this Mac.
         var onMac: TmuxSessionRef?
         var title: String
-        var place: String { onMac == nil ? HostSessions.host : "this Mac" }
+        var place: String { onMac == nil ? HostSessions.place(of: tmuxName) : "this Mac" }
     }
 
     /// The session a tab stands for, attached right now or not.
@@ -307,8 +307,10 @@ extension AppModel {
         shareAddress()
     }
 
-    /// Tells the iPhone and iPad where this Mac's tmux sessions are (its Remote Login).
+    /// Tells the iPhone and iPad where the remote host is, and where this Mac's own tmux
+    /// sessions are (its Remote Login).
     private func shareAddress() {
+        groupSync?.hostAddress = HostSessions.host.map { HostAddress(host: $0.address, user: $0.user ?? NSUserName()) }
         let app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
         guard let tailscale = Shell.which("tailscale") ?? (FileManager.default.isExecutableFile(atPath: app) ? app : nil) else { return }
         Shell.queue.async {

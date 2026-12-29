@@ -4,7 +4,7 @@ import Foundation
 /// file the Mac app uses, so one server, one key and one glossary serve both.
 /// Only the keys dictation needs are decoded; the rest of the file is ignored.
 struct DictationConfig: Decodable {
-    /// Any OpenAI-style `/v1/audio/transcriptions` endpoint, llm-router's `transcribe` in practice.
+    /// Any OpenAI-style `/v1/audio/transcriptions` endpoint.
     var endpoint = ""
     var apiKey = ""
     var model = "whisper-1"

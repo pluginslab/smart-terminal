@@ -1,4 +1,4 @@
-# Exact versions only (see docs/android-plan.md: the Citadel lesson).
+# Exact versions only (a dependency's patch release once swapped its SSH library for an unknown fork).
 [versions]
 agp = "8.10.1"
 kotlin = "2.1.21"

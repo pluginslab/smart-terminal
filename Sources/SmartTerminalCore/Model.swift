@@ -34,7 +34,7 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
     public var agentSession: AgentSessionRef?
     /// tmux session the tab was attached to when last seen; re-attached or recreated after a restart.
     public var tmuxSession: TmuxSessionRef?
-    /// ssh to tmux on another host (cc-super) when last seen; run again after a restart.
+    /// ssh to tmux on another host when last seen; run again after a restart.
     public var remoteSession: RemoteSessionRef?
 
     public init(id: UUID = UUID(), customTitle: String? = nil, autoTitle: String = "Terminal",
@@ -56,7 +56,7 @@ public struct TerminalTab: Identifiable, Codable, Hashable, Sendable {
         // The command that connects says less than the session it connects to, which is
         // also its name while no tab shows it.
         if let session = remoteSession?.session ?? tmuxSession?.session,
-           ["ssh ", "tmux ", "cc-super ", "cc-tmux "].contains(where: autoTitle.hasPrefix)
+           (["ssh", "tmux"] + LocalSettings.current.launchers).contains(where: { autoTitle.hasPrefix($0 + " ") })
             || [" · tmux", " · ssh"].contains(where: autoTitle.hasSuffix) {
             return session
         }

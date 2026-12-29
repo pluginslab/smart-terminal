@@ -5,7 +5,7 @@ public struct RemoteTmuxSession: Equatable, Hashable, Sendable, Identifiable {
     public var name: String
     /// When something last happened in it.
     public var activity: Date
-    /// How many clients are attached right now (the iPad, cc-super in Terminal.app…).
+    /// How many clients are attached right now (the iPad, ssh in Terminal.app…).
     public var attached: Int
     /// The folder of its active pane, as the host spells it.
     public var path: String
@@ -29,7 +29,7 @@ public struct RemoteTmuxSession: Equatable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// The folder with the home directory as `~` (`/home/pluginslab/codeable` → `~/codeable`).
+    /// The folder with the home directory as `~` (`/home/me/work` → `~/work`).
     public var displayPath: String {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count >= 3, parts[0].isEmpty, parts[1] == "home" || parts[1] == "Users", !parts[2].isEmpty
@@ -38,22 +38,23 @@ public struct RemoteTmuxSession: Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// supermaschine's tmux sessions, whoever started them: cc-super in another terminal,
+/// The remote host's tmux sessions, whoever started them: ssh in another terminal,
 /// a script, the iPad and Android apps. The ones no tab shows are listed too, in their
 /// group or in Ungrouped.
 public enum HostSessions {
-    /// The host whose sessions are watched.
-    public static let host = "supermaschine"
+    /// The host whose sessions are watched; nil when none is set up (see LocalSettings).
+    public static var host: RemoteHost? { LocalSettings.current.host }
 
-    /// Whether an ssh destination is that host: its tailnet name, a FQDN of it, or
-    /// cc-super's `supermaschine-lan` fallback.
-    public static func isHost(_ destination: String?) -> Bool {
-        guard let d = destination?.split(separator: ".").first.map(String.init) else { return false }
-        return d == host || d == host + "-lan"
+    /// Whether an ssh destination is that host.
+    public static func isHost(_ destination: String?) -> Bool { host?.matches(destination) ?? false }
+
+    /// Where a session runs, for texts, by its shared name.
+    public static func place(of name: String) -> String {
+        isOnMac(name) ? "this Mac" : host?.name ?? "the remote host"
     }
 
     /// How the groups shared between devices name the MacBook's own tmux sessions
-    /// ("mac:notes"), apart from supermaschine's. tmux names can't hold ":".
+    /// ("mac:notes"), apart from the remote host's. tmux names can't hold ":".
     public static let macPrefix = "mac:"
 
     /// The sessions a tab refers to, by their shared names: the host's live one, then its
@@ -103,32 +104,43 @@ public enum HostSessions {
     /// hangs on a dead network (ConnectTimeout). The connection is shared and kept for
     /// a while (`controlPath`): the key is a YubiKey, which signs for one ssh at a time,
     /// so a poll that connected afresh every few seconds could collide with yours.
-    public static func listArguments(controlPath: String) -> [String] {
-        sshArguments(controlPath: controlPath, "tmux list-sessions -F \(AgentSessionRef.shellQuote(RemoteTmuxSession.format)) || exit; "
+    public static func listArguments(on host: RemoteHost, controlPath: String) -> [String] {
+        sshArguments(host, controlPath: controlPath, "tmux list-sessions -F \(AgentSessionRef.shellQuote(RemoteTmuxSession.format)) || exit; "
             + namedClaudes)
     }
 
     /// Arguments for `ssh` that end the session `name` and what runs in it (see TmuxKill).
     /// Succeeds only when the session is gone afterwards.
-    public static func killArguments(_ name: String, controlPath: String) -> [String] {
-        sshArguments(controlPath: controlPath, TmuxKill.command(session: name)
+    public static func killArguments(_ name: String, on host: RemoteHost, controlPath: String) -> [String] {
+        sshArguments(host, controlPath: controlPath, TmuxKill.command(session: name)
             + "; ! tmux has-session -t \(TmuxKill.quote("=" + name)) 2>/dev/null")
     }
 
-    private static func sshArguments(controlPath: String, _ command: String) -> [String] {
+    private static func sshArguments(_ host: RemoteHost, controlPath: String, _ command: String) -> [String] {
         ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
          "-o", "ControlMaster=auto", "-o", "ControlPath=\(controlPath)", "-o", "ControlPersist=10m",
-         host, command]
+         host.destination, command]
     }
 
-    /// What a tab runs to attach to `name`: cc-super's own command (`tmux new-session -A`
-    /// over `ssh -t`), so the tab is a remote tab like any cc-super one and Reconnect
-    /// works after a restart. Without cc-super's port forwards: a second ssh holding
-    /// the same local ports only gets warnings.
-    public static func attachRef(_ name: String) -> RemoteSessionRef {
-        RemoteSessionRef(arguments: [
-            "ssh", host, "-t",
-            "tmux new-session -A -s \(AgentSessionRef.shellQuote(name)) 'cd ~/codeable && claude --dangerously-skip-permissions'",
-        ])
+    /// What a tab runs to attach to `name`, or to start it when it is gone:
+    /// `tmux new-session -A` over `ssh -t`, so the tab is a remote tab like one you
+    /// connected by hand and Reconnect works after a restart.
+    public static func attachRef(_ name: String, on host: RemoteHost) -> RemoteSessionRef {
+        var tmux = "tmux new-session -A -s \(AgentSessionRef.shellQuote(name))"
+        switch (host.folder.map(quotePath), host.command) {
+        case (let folder?, let command?): tmux += " " + TmuxKill.quote("cd \(folder) && \(command)")
+        case (nil, let command?): tmux += " " + TmuxKill.quote(command)
+        case (let folder?, nil): tmux += " -c " + folder
+        case (nil, nil): break
+        }
+        return RemoteSessionRef(arguments: ["ssh", host.destination, "-t", tmux])
+    }
+
+    /// Quoted for a shell, which still expands a leading `~/`.
+    private static func quotePath(_ path: String) -> String {
+        if path == "~" { return path }
+        guard path.hasPrefix("~/") else { return AgentSessionRef.shellQuote(path) }
+        let rest = String(path.dropFirst(2))
+        return "~/" + (rest.isEmpty ? "" : AgentSessionRef.shellQuote(rest))
     }
 }

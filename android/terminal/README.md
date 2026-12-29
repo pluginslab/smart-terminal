@@ -2,7 +2,7 @@
 
 Termux's `terminal-emulator` and `terminal-view` libraries, Apache License 2.0, copied from
 termux-app v0.118.3 (commit in `VENDORED`). Vendored rather than pulled from JitPack: JitPack
-builds from GitHub tags, which can move (see docs/android-plan.md, the Citadel lesson).
+builds from GitHub tags, which can move.
 
 Our changes, and only these:
 - `TerminalSession` no longer starts a local process through JNI (`JNI.java` and the C code are

@@ -6,13 +6,13 @@
 #
 # Prereqs (one-time): a "Developer ID Application" certificate in the keychain and a
 # notarytool keychain profile (xcrun notarytool store-credentials <profile>).
-# Override with SMART_TERMINAL_SIGN_IDENTITY / NOTARY_PROFILE.
+# NOTARY_PROFILE names that profile; SMART_TERMINAL_SIGN_IDENTITY overrides the certificate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="$(cat VERSION)"
 IDENTITY="${SMART_TERMINAL_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')}"
-PROFILE="${NOTARY_PROFILE:-fujifilm-notary}"
+PROFILE="${NOTARY_PROFILE:?set it to your notarytool keychain profile}"
 DIST="${SMART_TERMINAL_DIST:-dist}"
 APP="$DIST/SmartTerminal.app"   # not the repo-root bundle a dev instance may be running from
 DMG="$DIST/SmartTerminal-$VERSION.dmg"

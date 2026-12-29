@@ -50,6 +50,7 @@ struct RootView: View {
                 withAnimation(.snappy) { model.columns = .detailOnly }
             }
         }
+        .sheet(isPresented: $model.editingHost) { HostForm(model: model).presentationDetents([.medium]) }
         .alert("New Session", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.problem ?? "") }
@@ -63,7 +64,7 @@ struct RootView: View {
 
 extension RootView {
     private var connected: Bool {
-        if case .connected = model.host.state { return true }
+        if case .connected = model.primary?.state { return true }
         return false
     }
 }
@@ -90,6 +91,10 @@ private struct CategoryList: View {
             Group {
                 ForEach(model.hosts, id: \.address) { h in
                     HostBadge(host: h).padding(.horizontal, 8).padding(.bottom, 5)
+                        .contentShape(Rectangle())
+                        .contextMenu {
+                            Button(model.host == nil ? "Add Host…" : "Change Host…", systemImage: "server.rack") { model.editingHost = true }
+                        }
                 }
                 CategoryRow(title: "All Sessions", icon: .symbol("rectangle.stack"), sessions: all,
                             selected: model.category == .all) { model.show(.all) }
@@ -286,7 +291,7 @@ private struct SessionList: View {
                     .keyboardShortcut("f", modifiers: [.shift, .command])
                     .accessibilityLabel(model.listsHidden ? "Keep Lists Beside the Terminal" : "Hide Lists")
                 }
-                // A tap: supermaschine. Held: choose the host.
+                // A tap: the remote host. Held: choose the host.
                 Menu {
                     ForEach(model.hosts, id: \.address) { h in
                         Button { model.newSession(on: h) } label: {
@@ -353,7 +358,7 @@ private struct SessionList: View {
             Button("Cancel", role: .cancel) {}
         } message: { s in
             let h = model.host(of: s.name)
-            Text("This kills the tmux session \(h.tmuxName(s.name)) on \(h.displayName). Whatever runs in it stops.")
+            Text("This kills the tmux session \(HostSessions.tmuxName(s.name)) on \(h?.displayName ?? "the host"). Whatever runs in it stops.")
         }
     }
 
@@ -403,7 +408,7 @@ private struct SessionRow: View {
                         .font(.caption)
                         .foregroundStyle(isActive ? AnyShapeStyle(onAccent.opacity(0.75)) : AnyShapeStyle(.secondary))
                 }
-                if let git = model.host(of: session.name).git[session.path] {
+                if let git = model.host(of: session.name)?.git[session.path] {
                     GitLine(status: git, folder: folder, onAccent: isActive)
                 } else {
                     Text(folder ?? " ")
@@ -455,7 +460,7 @@ private struct SessionRow: View {
 
     private var detail: String {
         let h = model.host(of: session.name)
-        var parts = [(h.sleeps ? h.displayName + " · " : "") + "tmux \(h.tmuxName(session.name))"]
+        var parts = [(h.map { $0.sleeps ? $0.displayName + " · " : "" } ?? "") + "tmux \(HostSessions.tmuxName(session.name))"]
         if session.agent == nil, !["zsh", "bash", "sh", "ash", "fish"].contains(session.command) { parts.append(session.command) }
         if session.attachedClients > (model.selected == session.name ? 1 : 0) { parts.append("also open elsewhere") }
         return parts.joined(separator: " · ")

@@ -4,11 +4,11 @@ import Testing
 
 @Suite struct TmuxTests {
     @Test func parsesListClients() {
-        let out = "/dev/ttys018\tlucas-xystra\t%9\t22293\t◐ Xystra build\n"
-            + "/dev/ttys012\tlucas-acme\t%5\t38553\t✳ Add Stripe webhook retries\n"
+        let out = "/dev/ttys018\tweb-build\t%9\t22293\t◐ Web build\n"
+            + "/dev/ttys012\tweb-acme\t%5\t38553\t✳ Add Stripe webhook retries\n"
         // The row for this tab's client, not the first (most recently active) one.
         #expect(TmuxPane.parse(out, clientTTY: "/dev/ttys012")
-            == TmuxPane(session: "lucas-acme", paneID: "%5", panePID: 38553, title: "✳ Add Stripe webhook retries"))
+            == TmuxPane(session: "web-acme", paneID: "%5", panePID: 38553, title: "✳ Add Stripe webhook retries"))
         #expect(TmuxPane.parse(out, clientTTY: "/dev/ttys001") == nil)
         // A title can contain tabs; it's the last field.
         #expect(TmuxPane.parse("t\ts\t%1\t42\ta\tb", clientTTY: "t")?.title == "a\tb")
@@ -27,16 +27,16 @@ import Testing
     }
 
     @Test func commands() {
-        let t = TmuxSessionRef(session: "lucas-acme")
-        #expect(t.attachCommand == "tmux attach -t lucas-acme")
+        let t = TmuxSessionRef(session: "web-acme")
+        #expect(t.attachCommand == "tmux attach -t web-acme")
         #expect(TmuxSessionRef(session: "my work", socketArgs: ["-L", "w"]).attachCommand == "tmux -L w attach -t 'my work'")
         let claude = AgentSessionRef(sessionID: "9b4e-1", title: "Fix", arguments: ["claude", "--dangerously-skip-permissions"],
                                      cwd: "/Users/me/my app")
         #expect(t.recreateCommand(cwd: claude.cwd, command: claude.resumeCommand) ==
-                "tmux new-session -d -s lucas-acme -c '/Users/me/my app' && "
-                + "tmux send-keys -t lucas-acme 'claude --dangerously-skip-permissions --resume 9b4e-1' Enter && "
-                + "tmux attach -t lucas-acme")
-        #expect(t.recreateCommand(cwd: nil, command: nil) == "tmux new-session -d -s lucas-acme && tmux attach -t lucas-acme")
+                "tmux new-session -d -s web-acme -c '/Users/me/my app' && "
+                + "tmux send-keys -t web-acme 'claude --dangerously-skip-permissions --resume 9b4e-1' Enter && "
+                + "tmux attach -t web-acme")
+        #expect(t.recreateCommand(cwd: nil, command: nil) == "tmux new-session -d -s web-acme && tmux attach -t web-acme")
     }
 
     @Test func recoveryPicksTheOffer() {
@@ -63,13 +63,13 @@ import Testing
 }
 
 @Suite struct RemoteSessionTests {
-    let ccSuper = ["ssh", "-L", "3118:localhost:3118", "-L", "8080:localhost:8080", "supermaschine", "-t",
-                   "tmux new-session -A -s 'Kanban' 'cd ~/codeable && claude --dangerously-skip-permissions'"]
+    let client = ["ssh", "-L", "3000:localhost:3000", "-L", "8080:localhost:8080", "devbox", "-t",
+                   "tmux new-session -A -s 'Board' 'cd ~/work && claude --dangerously-skip-permissions'"]
 
-    @Test func ccSuperIsRecognisedAndRunsAgainAsIs() throws {
-        let r = try #require(RemoteSessionRef.from(sshArguments: ccSuper))
-        #expect(r.host == "supermaschine" && r.session == "Kanban")
-        #expect(r.command == "ssh -L 3118:localhost:3118 -L 8080:localhost:8080 supermaschine -t 'tmux new-session -A -s '\\''Kanban'\\'' '\\''cd ~/codeable && claude --dangerously-skip-permissions'\\'''")
+    @Test func aTmuxClientIsRecognisedAndRunsAgainAsIs() throws {
+        let r = try #require(RemoteSessionRef.from(sshArguments: client))
+        #expect(r.host == "devbox" && r.session == "Board")
+        #expect(r.command == "ssh -L 3000:localhost:3000 -L 8080:localhost:8080 devbox -t 'tmux new-session -A -s '\\''Board'\\'' '\\''cd ~/work && claude --dangerously-skip-permissions'\\'''")
         #expect(TabRecovery.make(agent: nil, tmux: nil, remote: r, tmuxAlive: { _ in false }) == .reconnect(r))
     }
 

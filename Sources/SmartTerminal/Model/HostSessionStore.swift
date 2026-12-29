@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import SmartTerminalCore
 
-/// supermaschine's tmux sessions, or with `onMac` this Mac's own (default server, names
+/// The remote host's tmux sessions, or with `onMac` this Mac's own (default server, names
 /// with HostSessions.macPrefix), most recently active first. Refreshed by whoever
 /// shows them (the columns layout polls while on screen), off the main thread; a host
 /// that can't be reached just lists nothing.
@@ -28,10 +28,10 @@ final class HostSessionStore {
     /// together than 8 seconds are dropped unless `force`d.
     func refresh(force: Bool = false) {
         if onMac { return refreshMac() }
-        guard !inFlight, force || Date().timeIntervalSince(lastAsked) > 8, let ssh = Shell.which("ssh") else { return }
+        guard let host = HostSessions.host, !inFlight, force || Date().timeIntervalSince(lastAsked) > 8, let ssh = Shell.which("ssh") else { return }
         inFlight = true
         lastAsked = Date()
-        let args = HostSessions.listArguments(controlPath: Self.controlPath())
+        let args = HostSessions.listArguments(on: host, controlPath: Self.controlPath())
         Shell.queue.async {
             let output = Shell.run(ssh, args, timeout: 10)
             let listed = output.map(RemoteTmuxSession.parse)
@@ -79,8 +79,8 @@ final class HostSessionStore {
                 done(ok)
             }
         }
-        guard let ssh = Shell.which("ssh") else { return done(false) }
-        let args = HostSessions.killArguments(name, controlPath: Self.controlPath())
+        guard let host = HostSessions.host, let ssh = Shell.which("ssh") else { return done(false) }
+        let args = HostSessions.killArguments(name, on: host, controlPath: Self.controlPath())
         Shell.queue.async {
             let ok = Shell.run(ssh, args, timeout: 15) != nil
             DispatchQueue.main.async {

@@ -49,7 +49,7 @@ final class Host {
     init(address: String, user: String, name: String? = nil, prefix: String = "", sleeps: Bool = false) {
         self.address = address
         self.user = user
-        self.displayName = name ?? String(address.split(separator: ".").first ?? Substring(address))
+        self.displayName = name ?? RemoteHost.shortName(address)
         self.prefix = prefix
         self.sleeps = sleeps
     }

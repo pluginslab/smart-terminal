@@ -1,9 +1,9 @@
 import Foundation
 
 /// The groups every device shares: their names, colours and order, and which of
-/// supermaschine's tmux sessions is in which. A session belongs to its group whether
+/// the remote host's tmux sessions is in which. A session belongs to its group whether
 /// or not a tab is open on it; one in no group is Ungrouped. Tabs that aren't on
-/// supermaschine (a Mac's local shells) are not in here.
+/// that host (a Mac's local shells) are not in here.
 public struct GroupSnapshot: Codable, Equatable, Sendable {
     public struct Group: Codable, Equatable, Sendable {
         public var name: String

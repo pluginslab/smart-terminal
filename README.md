@@ -151,6 +151,29 @@ Claude still running in it on the other machine. Only ssh that attaches to tmux
 command never runs again by itself. If the connection drops (sleep, Wi-Fi, the host restarting), the
 tab keeps it and offers **Reconnect** right away; *Dismiss* forgets it.
 
+**A remote host.** Smart Terminal can list all tmux sessions of one other machine beside
+this Mac's own, whoever started them. Describe it in `settings.json` in the
+[support folder](#configuration) and restart the app:
+
+```json
+{
+  "host": {
+    "address": "server.example.com",
+    "user": "me",
+    "aliases": ["server-lan"],
+    "folder": "~/work",
+    "command": "claude"
+  }
+}
+```
+
+Only `address` is required. It needs an SSH key that works without a prompt, or one your
+agent holds. `aliases` are other names your own `ssh` commands use for the same machine.
+`folder` and `command` are what a session starts with when it has to be made again. The
+iPhone and iPad apps get the address and user over iCloud, in builds signed for it.
+If you have commands of your own that connect to a session, name them in
+`"launchers": ["work"]` beside `host`, and their tabs are called after the session.
+
 A **tmux** pill at the top right of a session row says it runs in tmux, and
 **tmux · host** for tmux over ssh. Hover it for the session's name.
 
@@ -305,7 +328,8 @@ Claude, and `tmux list-clients` to map a tty to a tmux session.
 
 ### Privacy
 
-Everything stays on your Mac. **Smart Terminal makes no network requests of its own.**
+Everything stays on your Mac. **Smart Terminal makes no network requests of its own**,
+unless you set up a [remote host](#claude-code-tabs), which it asks over `ssh`.
 Notifications are local, and links open only when you click them. The clipboard
 history is kept in memory. An image is written to a temporary file only when you paste
 it into a tab. What it reads,
@@ -316,7 +340,7 @@ writes and runs is listed in [SECURITY.md](SECURITY.md).
 | Variable | Meaning |
 | --- | --- |
 | `CLAUDE_CONFIG_DIR` | Where Claude Code keeps its data. Defaults to `~/.claude`. |
-| `SMART_TERMINAL_SUPPORT_DIR` | Where the layout is saved. Defaults to `~/Library/Application Support/SmartTerminal`. |
+| `SMART_TERMINAL_SUPPORT_DIR` | Where the layout is saved and `settings.json` is read. Defaults to `~/Library/Application Support/SmartTerminal`. |
 
 ## Development
 
@@ -326,6 +350,7 @@ scripts/bundle.sh --open     # debug build of SmartTerminal.app, then launch it
 scripts/dev-run.sh           # dev instance with its own layout file and a debug control channel
 scripts/test-run.sh          # throwaway test instance for automated checks
 scripts/demo-screenshot.sh   # retake assets/screenshot.png from the app, with invented data (see CONTRIBUTING)
+scripts/pre-push             # git hook: refuses to push names you keep private (see CONTRIBUTING)
 scripts/release.sh           # universal build, Developer ID signing, notarization, DMG in dist/
 ```
 
@@ -334,8 +359,7 @@ targets, persistence, Claude parsing) and holds almost all of the logic, all of 
 unit-tested. `SmartTerminal` is the AppKit/SwiftUI app. Terminal emulation is by
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The design notes and the build log are in
-[`docs/`](docs).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Limitations
 
