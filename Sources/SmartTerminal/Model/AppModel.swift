@@ -69,6 +69,9 @@ final class AppModel {
     private var sidebarOpen: [UUID: Bool] = [:]
     private var sidebarDefault = UserDefaults.standard.bool(forKey: "sidebarOpen")
 
+    /// The sessions templates started and that haven't ended, by shared name: how to make
+    /// one again after a reboot, with its environment and conversation (launches.json).
+    @ObservationIgnored var launches: [String: LaunchTemplate.Launch] = [:]
     /// The remote host, the + menu (settings.json). Changed by `changeSettings` only.
     var settings = LocalSettings()
     var settingsPane = SettingsView.Pane.templates
@@ -102,6 +105,7 @@ final class AppModel {
                 settings = s
             }
         } catch { NSLog("settings.json can't be read, so no remote host: %@", String(describing: error)) }
+        loadLaunches()
         sessions.model = self
         clipboard.localSource = { [weak self] in
             guard let self, let wid = (NSApp.keyWindow as? TerminalWindow)?.windowID else { return nil }
@@ -716,7 +720,7 @@ final class AppModel {
     /// Resume bar and no second start when it is shown.
     func run(_ command: String, in tabID: UUID, cwd: String?) {
         resumeLaunched.insert(tabID)
-        sessions.session(for: tabID, cwd: cwd).view.send(txt: command + "\r")
+        sessions.session(for: tabID, cwd: cwd).view.send(txt: typed(command, tab: tabID) + "\r")
     }
 
     func resumeAgent(_ tabID: UUID) {
@@ -725,7 +729,9 @@ final class AppModel {
         resumeLaunched.insert(tabID)
         tmuxAlive[tabID] = nil
         let session = sessions.session(for: tabID, cwd: tab.cwd)
-        session.view.send(txt: recovery.command(cwd: tab.cwd, tabID: tabID) + "\r") // the shell buffers it until its prompt is up
+        var command = recovery.command(cwd: tab.cwd, tabID: tabID)
+        if case .recreate(let t, _) = recovery, t.socketArgs.isEmpty, let l = launches[HostSessions.macPrefix + t.session] { command = l.command }
+        session.view.send(txt: typed(command, tab: tabID) + "\r") // the shell buffers it until its prompt is up
     }
 
     /// Every tab, in every window, that offers to resume or reattach.

@@ -11,13 +11,9 @@ public struct RemoteHost: Codable, Equatable, Sendable {
     /// Other names your own ssh commands use for the same machine, say an entry in
     /// ~/.ssh/config for its address at home. A tab on one of them is on this host.
     public var aliases: [String]
-    /// The folder a new session starts in, as the host's shell reads it (`~/work`).
-    public var folder: String?
-    /// What a new session runs (`{name}` is its name); the login shell when not given.
-    public var command: String?
 
-    public init(address: String, user: String? = nil, aliases: [String] = [], folder: String? = nil, command: String? = nil) {
-        self.address = address; self.user = user; self.aliases = aliases; self.folder = folder; self.command = command
+    public init(address: String, user: String? = nil, aliases: [String] = []) {
+        self.address = address; self.user = user; self.aliases = aliases
     }
 
     public init(from decoder: Decoder) throws {
@@ -28,8 +24,6 @@ public struct RemoteHost: Codable, Equatable, Sendable {
         }
         address = try text(.address) ?? ""
         user = try text(.user)
-        folder = try text(.folder)
-        command = try text(.command)
         aliases = try c.decodeIfPresent([String].self, forKey: .aliases) ?? []
         guard isValid else {
             throw DecodingError.dataCorruptedError(forKey: .address, in: c, debugDescription: "not a host's address or user name")
@@ -72,14 +66,11 @@ public struct RemoteHost: Codable, Equatable, Sendable {
 /// launch and written by the Settings window. Without the file there is no host, and nothing asks for one.
 public struct LocalSettings: Codable, Equatable, Sendable {
     public var host: RemoteHost?
-    /// Your own commands that connect to a tmux session ("work" for `work api`). A tab one
-    /// of them runs in is named after its session, as with ssh and tmux themselves.
-    public var launchers: [String]
     /// The + menu; nil until you change it (see LaunchTemplate.defaults).
     public var templates: [LaunchTemplate]?
 
-    public init(host: RemoteHost? = nil, launchers: [String] = [], templates: [LaunchTemplate]? = nil) {
-        self.host = host; self.launchers = launchers; self.templates = templates
+    public init(host: RemoteHost? = nil, templates: [LaunchTemplate]? = nil) {
+        self.host = host; self.templates = templates
     }
 
     /// What the + menu shows.
@@ -88,7 +79,6 @@ public struct LocalSettings: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         host = try c.decodeIfPresent(RemoteHost.self, forKey: .host)
-        launchers = try c.decodeIfPresent([String].self, forKey: .launchers) ?? []
         templates = try c.decodeIfPresent([LaunchTemplate].self, forKey: .templates)
     }
 

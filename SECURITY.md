@@ -57,6 +57,9 @@ Useful context if you are assessing risk.
 - With a remote host in `settings.json`: `ssh <host>` with `tmux list-sessions`, about every
   10 seconds while the session list is on screen, and `tmux kill-session` there when you
   close such a session. Without one, no `ssh` of its own.
+- What your templates say, typed into the new tab when you pick one from the + menu. For
+  Claude Code in tmux that includes a `SessionStart` hook, given on the command line, that
+  writes the conversation's id to `~/.local/state/smart-terminal/` on that machine.
 - `tmux attach`, or `tmux new-session` + `tmux send-keys` (with the resume command)
   + `tmux attach`, typed into a tab's shell, only when you press **Reattach** or
   **Resume in tmux**.

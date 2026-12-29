@@ -21,6 +21,8 @@ public struct LaunchTemplate: Codable, Equatable, Identifiable, Sendable {
     public var folder: Folder
     /// For `Folder.fixed`. `{name}` is the session's name, and such a folder is made when missing.
     public var path: String
+    /// Runs Claude Code so; nil runs `command`.
+    public var claude: ClaudeOptions?
     /// A line for the shell; `{name}` is the session's name. Empty: just the shell.
     public var command: String
     /// Runs it in a login shell, for programs only its startup files put on the PATH.
@@ -38,11 +40,11 @@ public struct LaunchTemplate: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: UUID = UUID(), name: String, symbol: String = "terminal", color: GroupColor? = nil, place: Place = .mac,
                 tmux: Bool = false, sessionName: SessionName = .ask, fixedName: String = "", folder: Folder = .current,
-                path: String = "", command: String = "", loginShell: Bool = false, set: [String: String] = [:],
+                path: String = "", claude: ClaudeOptions? = nil, command: String = "", loginShell: Bool = false, set: [String: String] = [:],
                 unset: [String] = [], forwards: [String] = [], check: String = "", warning: String = "", blockedFolders: [String] = []) {
         self.id = id; self.name = name; self.symbol = symbol; self.color = color; self.place = place
         self.tmux = tmux; self.sessionName = sessionName; self.fixedName = fixedName; self.folder = folder
-        self.path = path; self.command = command; self.loginShell = loginShell; self.set = set
+        self.path = path; self.claude = claude; self.command = command; self.loginShell = loginShell; self.set = set
         self.unset = unset; self.forwards = forwards; self.check = check; self.warning = warning
         self.blockedFolders = blockedFolders
     }
@@ -54,7 +56,8 @@ public struct LaunchTemplate: Codable, Equatable, Identifiable, Sendable {
         self.init(id: try get(.id, UUID()), name: try c.decode(String.self, forKey: .name), symbol: try get(.symbol, "terminal"),
                   color: try c.decodeIfPresent(GroupColor.self, forKey: .color), place: try get(.place, .mac),
                   tmux: try get(.tmux, false), sessionName: try get(.sessionName, .ask), fixedName: try get(.fixedName, ""),
-                  folder: try get(.folder, .current), path: try get(.path, ""), command: try get(.command, ""),
+                  folder: try get(.folder, .current), path: try get(.path, ""),
+                  claude: try c.decodeIfPresent(ClaudeOptions.self, forKey: .claude), command: try get(.command, ""),
                   loginShell: try get(.loginShell, false), set: try get(.set, [:]), unset: try get(.unset, []),
                   forwards: try get(.forwards, []), check: try get(.check, ""), warning: try get(.warning, ""),
                   blockedFolders: try get(.blockedFolders, []))
@@ -65,11 +68,11 @@ public struct LaunchTemplate: Codable, Equatable, Identifiable, Sendable {
         // Fixed ids: the list is made anew each time it's asked for.
         func id(_ n: Int) -> UUID { UUID(uuidString: "00000000-0000-4000-8000-00000000000\(n)")! }
         var all = [LaunchTemplate(id: id(1), name: "Shell"),
-                   LaunchTemplate(id: id(2), name: "Claude", symbol: "asterisk", command: "claude"),
-                   LaunchTemplate(id: id(3), name: "Claude in tmux", symbol: "asterisk", tmux: true, sessionName: .folder, command: "claude")]
+                   LaunchTemplate(id: id(2), name: "Claude", symbol: "asterisk", claude: ClaudeOptions()),
+                   LaunchTemplate(id: id(3), name: "Claude in tmux", symbol: "asterisk", tmux: true, sessionName: .folder, claude: ClaudeOptions())]
         if let host {
-            all.append(LaunchTemplate(id: id(4), name: "tmux on \(host.name)", symbol: "server.rack", place: .host, tmux: true,
-                                      folder: host.folder == nil ? .home : .fixed, path: host.folder ?? "", command: host.command ?? ""))
+            all.append(LaunchTemplate(id: id(4), name: "Claude on \(host.name)", symbol: "server.rack", place: .host, tmux: true,
+                                      folder: .home, claude: ClaudeOptions()))
         }
         return all
     }
@@ -77,7 +80,7 @@ public struct LaunchTemplate: Codable, Equatable, Identifiable, Sendable {
     // MARK: - Starting
 
     public enum Problem: LocalizedError, Equatable {
-        case noHost, noName, blocked(String), badPort(String), badVariable(String), unreadable
+        case noHost, noName, blocked(String), badPort(String), badVariable(String), badCompact(String), noVertexProject, unreadable
 
         public var errorDescription: String? {
             switch self {
@@ -86,13 +89,15 @@ public struct LaunchTemplate: Codable, Equatable, Identifiable, Sendable {
             case .blocked(let f): "This template doesn’t start in \(f)."
             case .badPort(let p): "“\(p)” isn’t a port to forward. Write 8080, or 8080:localhost:80."
             case .badVariable(let v): "“\(v)” can’t be the name of an environment variable."
+            case .badCompact(let s): "“\(s)” isn’t a size to compact at. Write 200k, or anything from 100k up."
+            case .noVertexProject: "Google Vertex AI needs a project and a region."
             case .unreadable: "The session’s name couldn’t be read back from the command. Does the check mention tmux?"
             }
         }
     }
 
     /// A start worked out: the line the tab types, and what the tab stands for.
-    public struct Launch: Equatable, Sendable {
+    public struct Launch: Codable, Equatable, Sendable {
         public var command: String
         /// The tab's own folder, on this Mac.
         public var cwd: String?
@@ -143,7 +148,7 @@ public struct LaunchTemplate: Codable, Equatable, Identifiable, Sendable {
             if there == no || there.hasPrefix(no.hasSuffix("/") ? no : no + "/") { throw Problem.blocked(b) }
         }
 
-        let run = body(session)
+        let run = try body(session, start: tab)
         let madeHere = self.folder == .fixed && path.contains("{name}")
         let make = madeHere ? "mkdir -p \(HostSessions.quotePath(dir)); " : ""
         var line = check.isEmpty ? "" : "{ \(check); } >/dev/null 2>&1 || echo \(TmuxKill.quote(warning.isEmpty ? "\(name): the check before the start failed" : warning)); "
@@ -170,11 +175,16 @@ public struct LaunchTemplate: Codable, Equatable, Identifiable, Sendable {
     }
 
     /// The command with its environment, in a login shell if wanted.
-    private func body(_ session: String) -> String {
-        var parts: [String] = []
+    private func body(_ session: String, start: UUID) throws -> String {
+        var parts = try claude?.environment() ?? []
         if !unset.isEmpty { parts.append("unset " + unset.joined(separator: " ")) }
         if !set.isEmpty {
             parts.append("export " + set.sorted { $0.key < $1.key }.map { "\($0.key)=\(AgentSessionRef.shellQuote($0.value))" }.joined(separator: " "))
+        }
+        if let claude {
+            parts.append(tmux ? claude.resumingCommandLine(start: start) : claude.commandLine)
+            let line = parts.joined(separator: "; ")
+            return loginShell ? #""$SHELL" -lc "# + TmuxKill.quote(line) : line
         }
         let c = command.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "{name}", with: session)
         if !c.isEmpty { parts.append(loginShell ? #""$SHELL" -lc "# + TmuxKill.quote(c) : c) }

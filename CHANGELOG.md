@@ -1,13 +1,15 @@
 # Changelog
 
 ## [Unreleased]
-- Every + shows a menu of templates: Shell, Claude and Claude in tmux to begin with, and your own. A template says where a session runs (this Mac or the remote host), in tmux or straight in the tab, its name and folder, the command, environment variables to set or remove, ports to forward, a check to make first, and folders it never starts in. Edit them in Settings ▸ New Sessions. ⌘T still opens a plain shell.
+- Every + shows a menu of templates: Shell, Claude and Claude in tmux to begin with, and your own. A template says where a session runs (this Mac or the remote host), in tmux or straight in the tab, its name and folder, Claude Code or a command, environment variables to set or remove, ports to forward, a check to make first, and folders it never starts in. Edit them in Settings ▸ New Sessions. ⌘T still opens a plain shell.
+- Templates for Claude Code set its model, effort, context window (the model's own or 200k), when it compacts (by itself, at a size, or never), prompt cache, permission prompts, and account (subscription, Google Vertex AI, or as set up there).
+- A Claude session started by a template in tmux goes on with its conversation when it is made again after a reboot, with nothing installed on the host.
+- Fixed: a command longer than 1024 bytes could be cut off when typed into a tab whose shell was still starting.
 - Settings ▸ Remote Host sets the host without editing `settings.json`, and takes effect at once.
 - Settings (⌘,): pick the terminal theme from a visual list of your macOS Terminal profiles (read live from Terminal, shown as previews). Picking one applies it to every open terminal at once; edit or add profiles in Terminal ▸ Settings ▸ Profiles.
 
 ## [0.23.0] - 2026-12-29
-- The remote host whose tmux sessions are listed is yours to set, in `settings.json` in the app's support folder: its address, user, other names for it, and what a new session there runs. See "A remote host" in the README. It was built in before. Without the file there is no remote host: nothing is polled, and only this Mac's sessions are listed.
-- `launchers` in the same file names your own commands that connect to a session, so their tabs are called after the session, as with `ssh` and `tmux`.
+- The remote host whose tmux sessions are listed is yours to set, in `settings.json` in the app's support folder: its address, user, and other names for it. See "A remote host" in the README. It was built in before. Without the file there is no remote host: nothing is polled, and only this Mac's sessions are listed.
 - Shares the remote host's address and user name with your iPhone and iPad over iCloud.
 - `scripts/release.sh` has no default notary profile any more: set `NOTARY_PROFILE`.
 

@@ -97,12 +97,21 @@ your own in **Settings → New Sessions** (`⌘,`). A template says:
 - where it runs: this Mac or the [remote host](#claude-code-tabs), in a tmux session (which
   outlives the tab) or straight in the tab;
 - the session's name and folder: fixed, asked for, or taken from the current tab;
-- the command, with `{name}` for the session's name, and variables to set or remove;
+- what runs: Claude Code, or a shell or command of yours (`{name}` is the session's name);
+- for Claude Code, the model and effort, the **context window** (the model's own, or 200k),
+  **when to compact** (left to Claude Code, at a size, or never), how long the prompt cache
+  lives, permission prompts, and the account: a Claude subscription, Google Vertex AI, or
+  whatever is set up there;
+- variables to set or remove;
 - for the host, ports to forward; and a check to make first, with a warning if it fails;
 - folders it never starts in.
 
 The app types the whole command into the tab, so nothing has to be installed on the host.
 Commands are for a POSIX shell (zsh, bash). Variables are saved as plain text.
+
+A Claude session a template started in tmux comes back after a reboot: Reconnect makes it
+again with the same settings and goes on with its conversation. For that, a hook in the
+command notes the conversation's id in `~/.local/state/smart-terminal/` on that machine.
 
 **Dragging in the strip.** Where you drop a tab decides its group, the same way Chrome does:
 
@@ -175,19 +184,14 @@ this Mac's own, whoever started them. Set it in **Settings → Remote Host**, or
   "host": {
     "address": "server.example.com",
     "user": "me",
-    "aliases": ["server-lan"],
-    "folder": "~/work",
-    "command": "claude"
+    "aliases": ["server-lan"]
   }
 }
 ```
 
 Only `address` is required. It needs an SSH key that works without a prompt, or one your
 agent holds. `aliases` are other names your own `ssh` commands use for the same machine.
-`folder` and `command` are what a session starts with when it has to be made again. The
-iPhone and iPad apps get the address and user over iCloud, in builds signed for it.
-If you have commands of your own that connect to a session, name them in
-`"launchers": ["work"]` beside `host`, and their tabs are called after the session.
+The iPhone and iPad apps get the address and user over iCloud, in builds signed for it.
 
 A **tmux** pill at the top right of a session row says it runs in tmux, and
 **tmux · host** for tmux over ssh. Hover it for the session's name.

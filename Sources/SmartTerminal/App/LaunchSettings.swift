@@ -6,7 +6,6 @@ struct HostPane: View {
     let model: AppModel
     @State private var draft = RemoteHost(address: "")
     @State private var aliases = ""
-    @State private var launchers = ""
 
     var body: some View {
         Form {
@@ -16,17 +15,6 @@ struct HostPane: View {
                 TextField("Other names", text: $aliases, prompt: Text("server-lan, 10.0.0.5"))
             } footer: {
                 Text("Its tmux sessions are listed beside this Mac’s. Needs an SSH key that works without a prompt. Other names are ones your own ssh commands use for the same machine. The iPhone and iPad apps get the address over iCloud.")
-            }
-            Section {
-                TextField("Folder", text: $draft.folder.orEmpty, prompt: Text("~"))
-                TextField("Command", text: $draft.command.orEmpty, prompt: Text("the login shell"))
-            } header: { Text("When a session has to be made again") } footer: {
-                Text("{name} stands for the session’s name.")
-            }
-            Section {
-                TextField("Your own commands", text: $launchers, prompt: Text("work, box"))
-            } footer: {
-                Text("Commands or shell functions of yours that connect to a tmux session. Their tabs are called after the session.")
             }
             HStack {
                 if model.settings.host != nil {
@@ -44,22 +32,19 @@ struct HostPane: View {
         var h = draft
         h.address = h.address.trimmingCharacters(in: .whitespaces)
         h.user = h.user?.trimmingCharacters(in: .whitespaces).nonEmpty
-        h.folder = h.folder?.trimmingCharacters(in: .whitespaces).nonEmpty
-        h.command = h.command?.trimmingCharacters(in: .whitespaces).nonEmpty
         h.aliases = aliases.words
         return h.address.isEmpty ? nil : h
     }
     private var valid: Bool { edited?.isValid ?? true }
-    private var changed: Bool { edited != model.settings.host || launchers.words != model.settings.launchers }
+    private var changed: Bool { edited != model.settings.host }
 
     private func load() {
         draft = model.settings.host ?? RemoteHost(address: "")
         aliases = draft.aliases.joined(separator: ", ")
-        launchers = model.settings.launchers.joined(separator: ", ")
     }
 
     private func save() {
-        model.changeSettings { $0.host = edited; $0.launchers = launchers.words }
+        model.changeSettings { $0.host = edited }
         load()
     }
 }
@@ -145,6 +130,15 @@ private struct TemplateForm: View {
     private static let symbols = ["terminal", "asterisk", "server.rack", "laptopcomputer", "cloud", "sparkles", "bolt",
                                   "hammer", "folder", "globe", "ladybug", "chart.bar"]
 
+    /// Switching away and back keeps the choices made.
+    @State private var lastClaude = ClaudeOptions()
+    private var runsClaude: Binding<Bool> {
+        Binding(get: { template.claude != nil }, set: { on in
+            if let c = template.claude { lastClaude = c }
+            template.claude = on ? lastClaude : nil
+        })
+    }
+
     var body: some View {
         Form {
             Section {
@@ -182,12 +176,21 @@ private struct TemplateForm: View {
                 if template.folder == .fixed { TextField("Path", text: $template.path, prompt: Text("~/work/{name}")) }
             }
             Section {
-                TextField("Command", text: $template.command, prompt: Text("just the shell"))
+                Picker("Runs", selection: runsClaude) {
+                    Text("Claude Code").tag(true)
+                    Text("A shell or command").tag(false)
+                }
+                if template.claude == nil {
+                    TextField("Command", text: $template.command, prompt: Text("just the shell"))
+                }
+            }
+            if let claude = Binding($template.claude) { ClaudeSections(options: claude) }
+            Section {
                 Toggle("In a login shell", isOn: $template.loginShell)
                 TextField("Set variables", text: $variables, prompt: Text("NAME=value, one per line"), axis: .vertical).lineLimit(1...8)
                 TextField("Remove variables", text: $unset, prompt: Text("NAME, OTHER"), axis: .vertical).lineLimit(1...4)
-            } footer: {
-                Text("{name} stands for the session’s name. Variables are saved as plain text in settings.json: don’t put secrets there.")
+            } header: { Text("Environment") } footer: {
+                Text("Variables are saved as plain text in settings.json: don’t put secrets there.")
             }
             Section {
                 TextField("Check first", text: $template.check, prompt: Text("a command that should succeed"))
@@ -217,6 +220,60 @@ private struct TemplateForm: View {
             // Folder names may hold spaces: only commas and line ends part them.
             template.blockedFolders = v.split(whereSeparator: { $0 == "," || $0.isNewline })
                 .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+    }
+}
+
+private struct ClaudeSections: View {
+    @Binding var options: ClaudeOptions
+
+    var body: some View {
+        Section {
+            TextField("Model", text: $options.model, prompt: Text("the default, or opus, sonnet, a full name"))
+            Picker("Effort", selection: $options.effort) {
+                Text("Default").tag("")
+                ForEach(["low", "medium", "high", "xhigh", "max"], id: \.self) { Text($0).tag($0) }
+            }
+            Toggle("Skip permission prompts", isOn: $options.skipPermissions)
+            TextField("More arguments", text: $options.arguments, prompt: Text("--add-dir ~/shared"))
+        } header: { Text("Claude Code") }
+        Section {
+            Picker("Context window", selection: $options.context) {
+                Text("The model’s own (up to 1M)").tag(ClaudeOptions.Context.standard)
+                Text("200k").tag(ClaudeOptions.Context.k200)
+            }
+            Picker("Compact automatically", selection: $options.compact) {
+                Text("When Claude Code decides").tag(ClaudeOptions.Compact.automatic)
+                Text("At a size").tag(ClaudeOptions.Compact.at)
+                Text("Never").tag(ClaudeOptions.Compact.never)
+            }
+            if options.compact == .at {
+                TextField("Compact at", text: $options.compactAt, prompt: Text("200k"))
+                if ClaudeOptions.tokens(options.compactAt) == nil {
+                    Text("Write 200k or 1M; 100k is the smallest.").font(.callout).foregroundStyle(.red)
+                }
+            }
+            Picker("Prompt cache", selection: $options.cache) {
+                Text("Default").tag("")
+                Text("5 minutes").tag("5m")
+                Text("1 hour").tag("1h")
+            }
+        } header: { Text("Context") } footer: {
+            Text("Left to itself, Claude Code compacts near 400k tokens on models with a 1M window, and at 200k on a 200k window. A size above the window counts as the window. A 1-hour cache costs more to write, and saves reading a long conversation again after a break.")
+        }
+        Section {
+            Picker("Account", selection: $options.account) {
+                Text("As set up on the machine").tag(ClaudeOptions.Account.machine)
+                Text("Claude subscription").tag(ClaudeOptions.Account.subscription)
+                Text("Google Vertex AI").tag(ClaudeOptions.Account.vertex)
+            }
+            if options.account == .vertex {
+                TextField("Project", text: $options.vertexProject)
+                TextField("Region", text: $options.vertexRegion, prompt: Text("eu, us-east5, global"))
+                TextField("Key file", text: $options.vertexKey, prompt: Text("optional; else the Google login there"))
+            }
+        } header: { Text("Account") } footer: {
+            Text("Subscription and Vertex AI clear what the shell there has set for the other.")
         }
     }
 }

@@ -122,18 +122,11 @@ public enum HostSessions {
          host.destination, command]
     }
 
-    /// What a tab runs to attach to `name`, or to start it when it is gone:
+    /// What a tab runs to attach to `name` (or, should it have just ended, to a new shell):
     /// `tmux new-session -A` over `ssh -t`, so the tab is a remote tab like one you
     /// connected by hand and Reconnect works after a restart.
     public static func attachRef(_ name: String, on host: RemoteHost) -> RemoteSessionRef {
-        var tmux = "tmux new-session -A -s \(AgentSessionRef.shellQuote(name))"
-        let command = host.command?.replacingOccurrences(of: "{name}", with: name)
-        switch (host.folder.map(quotePath), command) {
-        case (let folder?, let command?): tmux += " " + TmuxKill.quote("cd \(folder) && \(command)")
-        case (nil, let command?): tmux += " " + TmuxKill.quote(command)
-        case (let folder?, nil): tmux += " -c " + folder
-        case (nil, nil): break
-        }
+        let tmux = "tmux new-session -A -s \(AgentSessionRef.shellQuote(name))"
         return RemoteSessionRef(arguments: ["ssh", host.destination, "-t", tmux])
     }
 

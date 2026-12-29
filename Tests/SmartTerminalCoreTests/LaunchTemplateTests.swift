@@ -84,12 +84,79 @@ import Testing
         #expect(text == "it's x'y $HOME")
     }
 
+    @Test func claudeOptions() throws {
+        var c = ClaudeOptions()
+        #expect(try c.environment() == [#"export PATH="$HOME/.local/bin:$PATH""#])
+        #expect(c.commandLine == "command claude")
+        c.model = "opus"; c.effort = "high"; c.skipPermissions = true; c.arguments = "--add-dir ~/x"
+        c.context = .k200; c.compact = .at; c.compactAt = "150k"; c.cache = "1h"
+        #expect(c.commandLine == "command claude --dangerously-skip-permissions --model opus --effort high --add-dir ~/x")
+        #expect(try c.environment().last == "export CLAUDE_CODE_DISABLE_1M_CONTEXT=1 CLAUDE_CODE_AUTO_COMPACT_WINDOW=150000 CLAUDE_CODE_PROMPT_CACHE_TTL=1h")
+        c.compact = .never; c.account = .subscription
+        #expect(try c.environment()[1].hasPrefix("unset ANTHROPIC_BASE_URL "))
+        #expect(try c.environment()[2].contains("DISABLE_AUTO_COMPACT=1"))
+        c.account = .vertex
+        #expect(throws: LaunchTemplate.Problem.noVertexProject) { try c.environment() }
+        c.vertexProject = "p"; c.vertexRegion = "eu"; c.vertexKey = "~/k.json"
+        #expect(try c.environment().last == "if [ -r ~/k.json ]; then GOOGLE_APPLICATION_CREDENTIALS=~/k.json; export GOOGLE_APPLICATION_CREDENTIALS; fi")
+        c.compact = .at; c.compactAt = "50k"
+        #expect(throws: LaunchTemplate.Problem.badCompact("50k")) { try c.environment() }
+        for (text, n) in ["200k": 200_000, " 1M ": 1_000_000, "200": 200_000, "250000": 250_000] { #expect(ClaudeOptions.tokens(text) == n) }
+        for text in ["", "x", "50k", "99999", "-1", "1.5M"] { #expect(ClaudeOptions.tokens(text) == nil) }
+    }
+
+    /// The whole line through real shells with a stand-in claude: a first start, then the
+    /// same line again (after a reboot) goes on with the noted conversation, and one that
+    /// can't be resumed starts anew.
+    @Test func runningItAgainResumes() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let bin = home.appendingPathComponent(".local/bin"), fake = bin.appendingPathComponent("claude")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        // Runs the hook it is given with a SessionStart input, as Claude Code does.
+        try #"""
+        #!/usr/bin/env python3
+        import json, os, subprocess, sys
+        a = sys.argv[1:]
+        r = a[a.index("--resume") + 1] if "--resume" in a else None
+        print("resume" if r else "new", r or "", os.environ.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW"))
+        if r == "dead": sys.exit(1)
+        hook = json.loads(a[a.index("--settings") + 1])["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        subprocess.run(["sh", "-c", hook], input=json.dumps({"hook": 1, "session_id": "0a1b-2c", "cwd": "/"}), text=True)
+        """#.write(to: fake, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        var c = ClaudeOptions()
+        c.compact = .at
+        let t = LaunchTemplate(name: "c", place: .host, tmux: true, claude: c)
+        let script = try #require(try start(t, name: "s").remote?.arguments.last)
+        func go(_ shell: String) throws -> String {
+            let p = Process(), out = Pipe()
+            p.executableURL = URL(fileURLWithPath: shell)
+            p.arguments = ["-c", "tmux() { for a; do :; done; \(shell) -c \"$a\"; }; " + script]
+            p.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"]
+            p.standardOutput = out
+            try p.run()
+            let s = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            p.waitUntilExit()
+            return s
+        }
+        for shell in ["/bin/sh", "/bin/zsh"] {
+            let record = home.appendingPathComponent(".local/state/smart-terminal/\(tab.uuidString)")
+            try? FileManager.default.removeItem(at: record)
+            #expect(try go(shell) == "new  200000\n")
+            #expect(try String(contentsOf: record, encoding: .utf8).trimmingCharacters(in: .newlines) == "0a1b-2c")
+            #expect(try go(shell) == "resume 0a1b-2c 200000\n")
+            try "dead".write(to: record, atomically: true, encoding: .utf8)
+            #expect(try go(shell) == "resume dead 200000\nnew  200000\n")
+        }
+    }
+
     @Test func settingsFile() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("settings.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         #expect(LocalSettings().menu.map(\.name) == ["Shell", "Claude", "Claude in tmux"])
-        #expect(LocalSettings(host: host).menu.last?.name == "tmux on devbox")
-        let s = LocalSettings(host: host, launchers: ["w"], templates: [LaunchTemplate(name: "A", color: .blue, tmux: true)])
+        #expect(LocalSettings(host: host).menu.last?.name == "Claude on devbox")
+        let s = LocalSettings(host: host, templates: [LaunchTemplate(name: "A", color: .blue, tmux: true)])
         try s.save(to: url)
         #expect(try LocalSettings.load(from: url) == s)
         #expect(try JSONDecoder().decode(LaunchTemplate.self, from: Data(#"{"name":"x"}"#.utf8)).folder == .current)
