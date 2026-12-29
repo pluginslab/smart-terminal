@@ -1,7 +1,9 @@
 import Darwin
 import Foundation
 
-// smart-terminal-mcp: Smart Terminal's MCP server for the Claude Code session in a tab.
+// smart-terminal-mcp: Smart Terminal's MCP server for the coding-agent session in a tab.
+// One shared server for every agent (Claude Code, Codex, oh-my-pi, Antigravity); the
+// gate it talks to is agent-agnostic. Registration per agent, e.g. Claude:
 //
 //   claude mcp add -s user smart-terminal -- /Applications/SmartTerminal.app/Contents/MacOS/smart-terminal-mcp
 //
@@ -148,7 +150,7 @@ func handle(_ msg: [String: Any]) async {
             "capabilities": ["tools": [:]],
             "serverInfo": ["name": "smart-terminal", "version": version],
             "instructions": inside
-                ? "This Claude Code session runs in a Smart Terminal tab. When the person has to run a command themselves (a login, a 2FA or password prompt, sudo, publishing), call propose_command instead of asking them to type `! <command>`: it types the command into a new tab beside this one and waits for them to press Return."
+                ? "This coding-agent session runs in a Smart Terminal tab. When the person has to run a command themselves (a login, a 2FA or password prompt, sudo, publishing), call propose_command instead of asking them to run it: it types the command into a new tab beside this one and waits for them to press Return."
                 : "Not running in a Smart Terminal tab: no tools.",
         ])
     case "ping":
@@ -161,6 +163,57 @@ func handle(_ msg: [String: Any]) async {
     default:
         fail(id, -32601, "Method not found: \(method)")
     }
+}
+
+// Antigravity statusLine mode: `smart-terminal-mcp --agy-status`. Antigravity runs this on
+// every agent-state change, in the tab's own process (so SMART_TERMINAL_TAB is set), piping
+// its session state as JSON on stdin and showing stdout as the status line. We stash the
+// JSON per-tab for the app's AgyWatcher and print a compact line back.
+func runAgyStatusWriter() {
+    let data = FileHandle.standardInput.readDataToEndOfFile()
+    let env = ProcessInfo.processInfo.environment
+    if let gate = env["SMART_TERMINAL_GATE"], let tab = env["SMART_TERMINAL_TAB"], !tab.isEmpty {
+        let dir = (gate as NSString).deletingLastPathComponent + "/agy-status"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? data.write(to: URL(fileURLWithPath: dir + "/" + tab + ".json"), options: .atomic)
+    }
+    FileHandle.standardOutput.write(Data((agyStatusLine(data) + "\n").utf8))
+}
+
+func agyStatusLine(_ data: Data) -> String {
+    guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return "antigravity" }
+    var parts: [String] = []
+    if let model = (o["model"] as? [String: Any])?["display_name"] as? String { parts.append(model) }
+    if let cw = o["context_window"] as? [String: Any], let size = cw["context_window_size"] as? Int, size > 0,
+       let u = cw["current_usage"] as? [String: Any], let input = u["input_tokens"] as? Int {
+        parts.append("\(input * 100 / size)% ctx")
+    }
+    return parts.isEmpty ? "antigravity" : "◆ " + parts.joined(separator: " · ")
+}
+
+if CommandLine.arguments.contains("--agy-status") {
+    runAgyStatusWriter()
+    exit(0)
+}
+
+// Codex SessionStart hook: `smart-terminal-mcp --codex-hook`. Codex runs it once per
+// session, in the tab's process (SMART_TERMINAL_TAB is set — confirmed live), piping the
+// session JSON (incl. transcript_path, the rollout file) on stdin. We stash it per-tab so
+// the app's CodexWatcher binds exactly, instead of guessing by cwd. SessionStart stdout is
+// injected into Codex's context, so we print nothing.
+func runCodexHookWriter() {
+    let data = FileHandle.standardInput.readDataToEndOfFile()
+    let env = ProcessInfo.processInfo.environment
+    if let gate = env["SMART_TERMINAL_GATE"], let tab = env["SMART_TERMINAL_TAB"], !tab.isEmpty {
+        let dir = (gate as NSString).deletingLastPathComponent + "/codex-session"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? data.write(to: URL(fileURLWithPath: dir + "/" + tab + ".json"), options: .atomic)
+    }
+}
+
+if CommandLine.arguments.contains("--codex-hook") {
+    runCodexHookWriter()
+    exit(0)
 }
 
 setvbuf(stdout, nil, _IONBF, 0)
