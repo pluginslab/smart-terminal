@@ -41,16 +41,16 @@ import Testing
     @Test func firstRenameOnTheHost() {
         var t = RenameTracker()
         #expect(t.observe([:]).isEmpty)
-        #expect(t.observe(["cto-exec": rec("Exec")]) == ["cto-exec": "Exec"])
+        #expect(t.observe(["api": rec("Exec")]) == ["api": "Exec"])
     }
 
     @Test func parsesTheHostsOutput() {
         func line(_ s: String, _ name: String, _ since: Int) -> String {
             "\u{1e}\(s)\t{\"pid\":1,\"sessionId\":\"s\",\"name\":\"\(name)\",\"nameSource\":\"user\",\"nameSince\":\(since)}\n"
         }
-        let out = "1794668927\t0\t/home/p\tcto-exec\n" + line("cto-exec", "New", 9) + line("cto-exec", "Old", 5)
+        let out = "1794668927\t0\t/home/p\tapi\n" + line("api", "New", 9) + line("api", "Old", 5)
             + "\u{1e}broken\t{\n"
-        #expect(HostSessions.claudes(in: out).mapValues(\.name) == ["cto-exec": "New"])
-        #expect(RemoteTmuxSession.parse(out).map(\.name) == ["cto-exec"])
+        #expect(HostSessions.claudes(in: out).mapValues(\.name) == ["api": "New"])
+        #expect(RemoteTmuxSession.parse(out).map(\.name) == ["api"])
     }
 }

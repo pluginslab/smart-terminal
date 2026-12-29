@@ -134,7 +134,7 @@ public enum TabRecovery: Equatable, Sendable {
     }
 }
 
-/// An ssh client attached to tmux on another host, as `cc-super` runs it
+/// An ssh client attached to tmux on another host
 /// (`ssh host -t "tmux new-session -A -s name …"`). Running the same command again
 /// reattaches: the session, and Claude in it, went on running over there.
 public struct RemoteSessionRef: Codable, Hashable, Sendable {

@@ -25,8 +25,11 @@ sealed interface TabCategory {
  * Application), so rotating or resizing never loses it.
  */
 class PadModel(private val context: Context) {
-    /** supermaschine only, as on the iPad. The LAN address covers Tailscale being off at home. */
-    val host = Host(context, "supermaschine", "pluginslab", lanFallback = "192.168.1.132")
+    /** The host typed in on the setup card; null until then. */
+    var host: Host? by mutableStateOf(null)
+        private set
+    /** The setup card asks for another host. */
+    var editingHost: Boolean by mutableStateOf(false)
     val dictation = Dictation(context)
 
     var groups: List<TabGroup> by mutableStateOf(emptyList())
@@ -86,10 +89,29 @@ class PadModel(private val context: Context) {
 
     private val panes = mutableMapOf<String, TerminalPane>()
     private val prefs = context.getSharedPreferences("padLayout", Context.MODE_PRIVATE)
+    private val hostPrefs = context.getSharedPreferences("host", Context.MODE_PRIVATE)
 
     init {
         load()
-        host.onList = { releaseIdlePanes() }
+        hostPrefs.getString("address", null)?.let { a ->
+            useHost(a, hostPrefs.getString("user", null) ?: "", hostPrefs.getString("fallback", null))
+        }
+    }
+
+    /** From the setup card: remembers the host and connects to it. */
+    fun setHost(address: String, user: String, fallback: String?) {
+        hostPrefs.edit().putString("address", address).putString("user", user).putString("fallback", fallback).apply()
+        editingHost = false
+        useHost(address, user, fallback)
+        host?.connect()
+    }
+
+    private fun useHost(address: String, user: String, fallback: String?) {
+        // The panes are on the old one's connection.
+        panes.values.forEach { it.close() }
+        panes.clear()
+        host?.let { selected = null; it.disconnect() }
+        host = Host(context, address, user, fallback).also { h -> h.onList = { if (host === h) releaseIdlePanes() } }
     }
 
     /** Session -> when its pane was last in front. Same rule as IdlePanes in
@@ -105,7 +127,7 @@ class PadModel(private val context: Context) {
         idle.forEach { name -> panes.remove(name)?.close(); paneLastShown.remove(name) }
     }
 
-    val sessions: List<RemoteSession> get() = host.sessions
+    val sessions: List<RemoteSession> get() = host?.sessions ?: emptyList()
 
     fun sessions(c: TabCategory): List<RemoteSession> = sessions.filter { s ->
         when (c) {
@@ -116,7 +138,7 @@ class PadModel(private val context: Context) {
     }
 
     /** Pull to refresh on the groups column; [done] ends the spinner. */
-    fun refresh(done: () -> Unit) = host.refresh(done)
+    fun refresh(done: () -> Unit) { host?.refresh(done) ?: done() }
 
     fun group(of: RemoteSession): TabGroup? = membership[of.name]?.let { id -> groups.firstOrNull { it.id == id } }
 
@@ -129,7 +151,7 @@ class PadModel(private val context: Context) {
 
     fun groupTitle(g: TabGroup) = g.name.ifEmpty { "Unnamed ${g.color.displayName} Group" }
 
-    fun pane(session: String): TerminalPane = panes.getOrPut(session) {
+    fun pane(session: String, host: Host): TerminalPane = panes.getOrPut(session) {
         TerminalPane(context, host, session).also { p ->
             p.onFontSize = { size -> panes.values.forEach { if (it !== p) it.followFontSize(size) } }
         }
@@ -140,12 +162,15 @@ class PadModel(private val context: Context) {
         ?.let { it.agent == null && it.command in SHELLS } ?: false
 
     /** Dictate into the session in front: see [Dictation]. */
-    fun dictate(session: String) = dictation.toggle(host, pane(session),
-        commandIn = if (voiceCommands(session)) sessions.firstOrNull { it.name == session }?.path else null)
+    fun dictate(session: String) {
+        val h = host ?: return
+        dictation.toggle(h, pane(session, h),
+            commandIn = if (voiceCommands(session)) sessions.firstOrNull { it.name == session }?.path else null)
+    }
 
     /** Back in front: reconnect, and re-attach panes whose channel ended. */
     fun resume() {
-        host.reconnectIfNeeded()
+        host?.reconnectIfNeeded()
         panes.values.forEach { if (it.state == TerminalPane.State.Ended) it.reattach() }
     }
 
@@ -162,6 +187,7 @@ class PadModel(private val context: Context) {
     }
 
     fun newSession() {
+        val host = host ?: run { editingHost = true; return }
         val taken = sessions.map { it.name }.toSet()
         var n = 1
         while ("android-$n" in taken) n++
@@ -196,7 +222,7 @@ class PadModel(private val context: Context) {
         membership = membership - session
         customTitles = customTitles - session
         save()
-        host.kill(session)
+        host?.kill(session)
     }
 
     fun rename(session: String, title: String) {

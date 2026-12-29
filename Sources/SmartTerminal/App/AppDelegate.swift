@@ -72,7 +72,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let busy = model.layout.windows.flatMap(\.tabs).compactMap { model.sessions.runningCommand(of: $0.id) }
+        // tmux sessions go on without the app; only what runs in the tabs themselves ends.
+        let busy = model.layout.windows.flatMap(\.tabs).filter { model.session(of: $0.id) == nil }
+            .compactMap { model.sessions.runningCommand(of: $0.id) }
         guard Confirm.close(what: "all windows", runningCommands: busy, in: nil) else { return .terminateCancel }
         isTerminating = true
         model.saveNow()

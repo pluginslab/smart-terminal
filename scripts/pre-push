@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# git pre-push hook: refuses to push private names (your machines, clients, projects).
+# The names are not in this repository: they are regular expressions (grep -E, any case),
+# one per line, "#" for comments, in ~/.config/smart-terminal/private-words.txt or the
+# file SMART_TERMINAL_PRIVATE_WORDS names. Checks every file in each pushed commit's tree
+# and the messages of the commits the remote doesn't have. Install: see CONTRIBUTING.md.
+#   scripts/pre-push --check [commit]    # the same check without pushing
+set -euo pipefail
+LIST="${SMART_TERMINAL_PRIVATE_WORDS:-$HOME/.config/smart-terminal/private-words.txt}"
+[[ -f "$LIST" ]] || exit 0
+WORDS="$(mktemp)"; trap 'rm -f "$WORDS"' EXIT
+grep -vE '^[[:space:]]*(#|$)' "$LIST" > "$WORDS" || exit 0   # an empty pattern would match everything
+bad=0
+
+# Prints matches and returns 0 when there are any. An error (a bad pattern) stops the push.
+found() {
+    local out rc=0
+    out="$("$@")" || rc=$?
+    (( rc <= 1 )) || { echo "pre-push: the check failed; is every line of $LIST a valid pattern?" >&2; exit 2; }
+    [[ -n "$out" ]] && printf '%s\n' "$out" | cut -c1-200 >&2
+}
+
+check() { # <commit> <rev-list arguments for the new commits…>
+    local commit="$1"; shift
+    if found git grep -nIiE -f "$WORDS" "$commit" --; then
+        echo "pre-push: private names in the files above" >&2; bad=1
+    fi
+    if found grep -niE -f "$WORDS" <(git log --format='%h %an: %B' "$@"); then
+        echo "pre-push: private names in the commit messages above" >&2; bad=1
+    fi
+}
+
+if [[ "${1:-}" == "--check" ]]; then
+    commit="$(git rev-parse "${2:-HEAD}")"
+    check "$commit" "$commit" --not --remotes
+else
+    remote="${1:-origin}"
+    while read -r _ sha _ _; do
+        [[ "$sha" =~ ^0+$ ]] && continue   # a deleted branch
+        check "$sha" "$sha" --not "--remotes=$remote"
+    done
+fi
+exit "$bad"

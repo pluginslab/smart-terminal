@@ -14,7 +14,7 @@ protocol WindowManaging: AnyObject {
 enum DragPayload: Equatable {
     case tab(UUID)
     case group(UUID)
-    /// A session on supermaschine no tab is showing.
+    /// A running tmux session no tab is showing.
     case session(String)
 }
 
@@ -70,6 +70,8 @@ final class AppModel {
     @ObservationIgnored let clipboard = ClipboardHistory()
     @ObservationIgnored let git = GitStatusStore()
     @ObservationIgnored let host = HostSessionStore()
+    /// This Mac's own.
+    @ObservationIgnored let mac = HostSessionStore(onMac: true)
     /// The groups every device sees (see SharedGroups.swift). Changed by `mutate`,
     /// `changeShared` and `takeOn` only.
     private(set) var shared: GroupSnapshot
@@ -87,6 +89,11 @@ final class AppModel {
         self.layout = store.load() ?? AppLayout()
         self.shared = (try? Data(contentsOf: store.url.deletingLastPathComponent().appendingPathComponent("groups.json")))
             .flatMap { try? JSONDecoder().decode(GroupSnapshot.self, from: $0) } ?? GroupSnapshot()
+        do {
+            if let s = try LocalSettings.load(from: store.url.deletingLastPathComponent().appendingPathComponent("settings.json")) {
+                LocalSettings.current = s
+            }
+        } catch { NSLog("settings.json can't be read, so no remote host: %@", String(describing: error)) }
         sessions.model = self
         clipboard.localSource = { [weak self] in
             guard let self, let wid = (NSApp.keyWindow as? TerminalWindow)?.windowID else { return nil }
@@ -260,6 +267,7 @@ final class AppModel {
         // The list of sessions taken in from Stray, until 0.20.1.
         try? FileManager.default.removeItem(at: supportDirectory.appendingPathComponent("stray-sessions.json"))
         host.onRename = { [weak self] in self?.hostSessionRenamed($0, to: $1) }
+        for store in [host, mac] { store.onEnded = { [weak self] in self?.sessionsEnded($0) } }
         noteGroups()
         startGroupSync()
     }
@@ -273,10 +281,10 @@ final class AppModel {
         return w.id
     }
 
-    /// The user closed a window: kill its sessions and keep it for Reopen Closed Window.
+    /// The user closed a window: end its shells and keep it for Reopen Closed Window.
     func windowClosedByUser(_ windowID: UUID) {
         guard let w = window(windowID) else { return }
-        w.tabs.forEach { sessions.terminate($0.id) }
+        w.tabs.forEach { unload($0.id) }
         mutate { $0.closeWindow(windowID) }
     }
 
@@ -335,25 +343,23 @@ final class AppModel {
         clearIndicators(tabID)
         agents[tabID] = nil
         liveTmux[tabID] = nil
+        liveRemote[tabID] = nil
         tmuxAlive[tabID] = nil
         titleBars[tabID] = nil
         update(wid) { $0.removeTab(tabID) }
         if window(wid)?.isEmpty == true { closeIfEmptied(wid) }
     }
 
-    /// User-initiated close: asks first when a command (vim, ssh…) is running.
-    func requestCloseTab(_ tabID: UUID) {
-        let busy = sessions.runningCommand(of: tabID).map { [$0] } ?? []
-        guard Confirm.close(what: "this tab", runningCommands: busy, in: NSApp.keyWindow) else { return }
-        closeTab(tabID)
-    }
+    /// User-initiated close: ends the tab's tmux session too. Asks first when there is
+    /// one, or a command (vim, Claude…) is running.
+    func requestCloseTab(_ tabID: UUID) { requestClose(tabs: [tabID], what: "this tab") }
 
     func closeOtherTabs(keeping tabID: UUID) {
         guard let wid = windowID(containingTab: tabID), let w = window(wid) else { return }
-        let others = w.tabs.filter { $0.id != tabID }
-        let busy = others.compactMap { sessions.runningCommand(of: $0.id) }
-        guard Confirm.close(what: "the other tabs", runningCommands: busy, in: NSApp.keyWindow) else { return }
-        others.forEach { closeTab($0.id) }
+        // Another tab on this one's session stays with it.
+        let keep = session(of: tabID)?.name
+        requestClose(tabs: w.tabs.map(\.id).filter { $0 != tabID && (keep == nil || session(of: $0)?.name != keep) },
+                     what: "the other tabs")
     }
 
     func rename(tab tabID: UUID, to title: String?) {
@@ -361,7 +367,7 @@ final class AppModel {
         update(wid) { $0.rename(tab: tabID, to: title) }
     }
 
-    /// `/rename` in a Claude on supermaschine names the tabs showing its tmux session.
+    /// `/rename` in a Claude on the remote host names the tabs showing its tmux session.
     func hostSessionRenamed(_ session: String, to name: String) {
         for tab in layout.windows.flatMap(\.tabs)
         where HostSessions.sessions(of: tab, live: liveRemote).first == session {
@@ -372,7 +378,8 @@ final class AppModel {
     /// Called by sessions when the shell reports a title or cwd.
     func sessionUpdated(tabID: UUID, autoTitle: String?, cwd: String?) {
         guard let wid = windowID(containingTab: tabID), let t = window(wid)?.tab(tabID) else { return }
-        let newTitle = autoTitle ?? t.autoTitle
+        // Between connections the row keeps its session's name, not the shell's.
+        let newTitle = isDetached(t) ? t.autoTitle : autoTitle ?? t.autoTitle
         let newCwd = cwd ?? t.cwd
         guard newTitle != t.autoTitle || newCwd != t.cwd else { return }
         update(wid) { $0.updateTab(tabID) { $0.autoTitle = newTitle; $0.cwd = newCwd } }
@@ -428,17 +435,16 @@ final class AppModel {
     }
 
     func closeGroup(_ groupID: UUID) {
-        guard let wid = layout.windowID(containingGroup: groupID), let w = window(wid) else {
-            return ungroup(groupID)
+        let members = layout.windowID(containingGroup: groupID).flatMap { window($0)?.tabs(in: groupID) } ?? []
+        let shown = Set(layout.windows.flatMap(\.tabs).flatMap { HostSessions.sessions(of: $0, live: liveRemote) })
+        let others = runningSessions.map(\.name).filter { shared.group(of: $0) == groupID && !shown.contains($0) }
+        requestClose(tabs: members.map(\.id), sessions: others, what: "this group") { [weak self] all in
+            guard let self else { return }
+            // Sessions still running, or on a host that can't be asked, keep the group.
+            if all, HostSessions.host != nil && !host.unreachable || !shared.sessions.contains(where: { $0.value == groupID && !HostSessions.isOnMac($0.key) }) {
+                ungroup(groupID)
+            }
         }
-        let members = w.tabs(in: groupID)
-        let busy = members.compactMap { sessions.runningCommand(of: $0.id) }
-        guard Confirm.close(what: "this group", runningCommands: busy, in: NSApp.keyWindow) else { return }
-        members.forEach { closeTab($0.id) }
-        // Sessions still running on supermaschine keep the group; with none, it goes too.
-        let left = host.unreachable ? !shared.sessions.values.allSatisfy { $0 != groupID }
-                                    : host.sessions.contains { shared.group(of: $0.name) == groupID }
-        if !left { ungroup(groupID) }
     }
 
     func moveGroupToNewWindow(_ groupID: UUID) {
@@ -590,14 +596,15 @@ final class AppModel {
         // ssh ending keeps the reference: a dropped connection (sleep, Wi-Fi, the host
         // restarting) looks the same from here as logging out, and the tab then offers
         // Reconnect at once. Dismiss on its bar forgets it.
-        if let remote { remoteSession = remote }
+        // One tab, one session: what's in front replaces the other kind.
+        if let remote { remoteSession = remote; tmuxSession = nil }
         if let tmux {
             tmuxSession = tmux
-        } else if previousTmux != nil {
-            // Detached, or tmux exited, while we watched. A Claude inside lives on in
-            // the tmux server (or is gone with it): either way not this tab's to resume.
-            tmuxSession = nil
-            agentSession = nil
+            remoteSession = nil
+        } else if previousTmux != nil, let ref = tmuxSession {
+            // Detached: the tab keeps the session, which goes on running, as with ssh.
+            // Or the session ended, and there is nothing to go back to.
+            checkTmuxEnded(ref, tab: tabID)
         }
         if let ref {
             agentSession = ref
@@ -610,6 +617,20 @@ final class AppModel {
             update(wid) { $0.updateTab(tabID) {
                 $0.agentSession = agentSession; $0.tmuxSession = tmuxSession; $0.remoteSession = remoteSession
             } }
+        }
+    }
+
+    private func checkTmuxEnded(_ ref: TmuxSessionRef, tab tabID: UUID) {
+        tmuxAlive[tabID] = nil
+        Shell.queue.async {
+            guard !TmuxProbe.hasSession(ref) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard self.liveTmux[tabID] == nil, let wid = self.windowID(containingTab: tabID),
+                          self.window(wid)?.tab(tabID)?.tmuxSession == ref else { return }
+                    self.sessionEnded(in: tabID)
+                }
+            }
         }
     }
 
@@ -697,14 +718,19 @@ final class AppModel {
                                           agent: agents[tabID]?.status, wantsAttention: attention.contains(tabID))
             else { continue }
             DebugLog.write("unload idle \(tabID.uuidString.prefix(4))")
-            sessions.terminate(tabID) // callbacks go first, so the saved references stay
-            agents[tabID] = nil
-            liveTmux[tabID] = nil
-            liveRemote[tabID] = nil
-            tmuxAlive[tabID] = nil
-            titleBars[tabID] = nil
-            resumeLaunched.remove(tabID)
+            unload(tabID)
         }
+    }
+
+    /// Ends a tab's shell and what connects it to its session, not the session.
+    func unload(_ tabID: UUID) {
+        sessions.terminate(tabID) // callbacks go first, so the saved references stay
+        agents[tabID] = nil
+        liveTmux[tabID] = nil
+        liveRemote[tabID] = nil
+        tmuxAlive[tabID] = nil
+        titleBars[tabID] = nil
+        resumeLaunched.remove(tabID)
     }
 
     /// Shell ▸ Resume Sessions When Opened (on by default): a tab with a saved session
@@ -717,6 +743,7 @@ final class AppModel {
     func dismissResume(_ tabID: UUID) {
         guard let wid = windowID(containingTab: tabID) else { return }
         update(wid) { $0.updateTab(tabID) { $0.agentSession = nil; $0.tmuxSession = nil; $0.remoteSession = nil } }
+        if let s = sessions.existing(tabID) { sessionUpdated(tabID: tabID, autoTitle: s.autoTitle, cwd: s.currentDirectory) }
     }
 
     func markAttention(_ tabID: UUID, force: Bool = false) {

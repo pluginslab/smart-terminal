@@ -96,7 +96,7 @@ fun GroupsColumn(model: PadModel, modifier: Modifier) {
         // Pull down to ask the host now rather than wait for the next poll.
         PullToRefreshBox(refreshing, { refreshing = true; model.refresh { refreshing = false } }, Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 14.dp, bottom = 6.dp)) {
-            item { HostBadge(model.host) }
+            model.host?.let { h -> item { HostBadge(h) { model.editingHost = true; model.listsOpen = false } } }
             item {
                 CategoryRow("All Sessions", RowIcon.Symbol(Icons.Filled.Layers), all.map { it.agent },
                     selected = model.category == TabCategory.All) { model.pick(TabCategory.All) }
@@ -130,14 +130,16 @@ fun GroupsColumn(model: PadModel, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HostBadge(host: Host) {
+private fun HostBadge(host: Host, onEdit: () -> Unit) {
     val color = when (host.state) {
         Host.State.Connected -> Palette.green
         Host.State.Connecting -> Palette.selection
         else -> Palette.red
     }
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Held: change the host.
+    Row(Modifier.fillMaxWidth().combinedClickable(onLongClick = onEdit) {}.padding(start = 8.dp, end = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Dns, null, tint = Palette.secondary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text(host.displayName, color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
@@ -303,7 +305,7 @@ private fun SessionRow(model: PadModel, s: RemoteSession, showGroup: Boolean, is
                     Text(relative(s.lastActivity), color = dim, fontSize = 12.sp)
                 }
                 val folder = s.path.substringAfterLast('/').takeIf { it.isNotEmpty() && it != model.title(s) }
-                val git = model.host.git[s.path]
+                val git = model.host?.git?.get(s.path)
                 if (git != null) GitLine(git, folder, isActive)
                 else Text(folder ?: " ", color = dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(detail(model, s), color = dimmer, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

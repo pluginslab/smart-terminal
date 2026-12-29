@@ -39,7 +39,7 @@ data class RemoteSession(
  * The SSH connection to the host and what its tmux has, refreshed every few seconds. One
  * connection carries the status commands and every tab's shell channel, as on the iPad.
  */
-class Host(private val context: Context, val address: String, val user: String, private val lanFallback: String?) {
+class Host(private val context: Context, val address: String, val user: String, val fallback: String?) {
     sealed interface State {
         data object Idle : State
         data object Connecting : State
@@ -54,7 +54,7 @@ class Host(private val context: Context, val address: String, val user: String, 
     var git: Map<String, GitStatus> by mutableStateOf(emptyMap())
         private set
 
-    val displayName: String get() = address.substringBefore('.')
+    val displayName: String get() = shortName(address)
 
     @Volatile private var client: SSHClient? = null
     private val main = Handler(Looper.getMainLooper())
@@ -69,10 +69,10 @@ class Host(private val context: Context, val address: String, val user: String, 
         Thread({
             try {
                 connectBlocking()
-                main.post { state = State.Connected; startPolling() }
+                main.post { if (!closed) { state = State.Connected; startPolling() } }
             } catch (e: Exception) {
                 Log.w(TAG, "connect", e)
-                main.post { state = State.Failed(describe(e)) }
+                main.post { if (!closed) state = State.Failed(describe(e)) }
             }
         }, "ssh-connect").start()
     }
@@ -82,10 +82,22 @@ class Host(private val context: Context, val address: String, val user: String, 
         if (client?.isConnected != true) { client = null; if (state == State.Connected) state = State.Idle; connect() }
     }
 
+    /** Lets go for good: another address takes this host's place. */
+    fun disconnect() {
+        closed = true
+        poller?.interrupt()
+        val c = client
+        client = null
+        state = State.Idle
+        Thread({ runCatching { c?.disconnect() } }, "ssh-close").start()
+    }
+    @Volatile private var closed = false
+
     /** Blocking; returns the live client, connecting first if needed. */
     @Synchronized
     fun connectBlocking(): SSHClient {
         client?.let { if (it.isConnected && it.isAuthenticated) return it }
+        check(!closed) { "Another host took this one's place." }
         client = null
         val c = SSHClient(DefaultConfig())
         c.addHostKeyVerifier(PinnedHostKey(context, address))
@@ -98,6 +110,10 @@ class Host(private val context: Context, val address: String, val user: String, 
             throw RefusedKey()
         }
         c.connection.keepAlive.keepAliveInterval = 15
+        if (closed) { // while it connected
+            runCatching { c.disconnect() }
+            error("Another host took this one's place.")
+        }
         client = c
         return c
     }
@@ -221,9 +237,9 @@ class Host(private val context: Context, val address: String, val user: String, 
         main.post { git = result }
     }
 
-    /** `supermaschine` resolves only with Tailscale on; at home the LAN address works too. */
+    /** A name may resolve only while a VPN is on; the fallback covers the network at home. */
     private fun resolve(): String = runCatching { InetAddress.getByName(address); address }
-        .getOrElse { lanFallback ?: throw it }
+        .getOrElse { fallback ?: throw it }
 
     class RefusedKey : Exception("The host refused this tablet's key. Add it to ~/.ssh/authorized_keys.")
 
@@ -251,12 +267,20 @@ tmux kill-session -t "=${'$'}s"
 [ -n "${'$'}{pins# }" ] && (trap '' HUP; sleep 2; for p in ${'$'}pins; do st=${'$'}(sed 's/^[0-9]* (.*) //' /proc/${'$'}{p%%:*}/stat 2>/dev/null | awk '{print ${'$'}20}'); [ "${'$'}{p%%:*}:${'$'}st" = "${'$'}p" ] && kill -9 "${'$'}{p%%:*}"; done) </dev/null >/dev/null 2>&1 &
 """
 
+        /** The first part of a name; an IP address whole. */
+        fun shortName(address: String) =
+            if (':' in address || address.all { it == '.' || it in '0'..'9' }) address else address.substringBefore('.')
+
+        /** Whether these can be an address and a user name: something there, no spaces or "@". */
+        fun isValid(address: String, user: String) =
+            listOf(address, user).all { s -> s.isNotEmpty() && s.none { it.isWhitespace() || it == '@' } }
+
         fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
         fun describe(e: Throwable): String = when {
             e is RefusedKey -> e.message!!
-            e is java.net.UnknownHostException -> "Can't find the host. Is Tailscale on?"
-            e is java.net.ConnectException || e is java.net.SocketTimeoutException -> "The host didn't answer. Is Tailscale on?"
+            e is java.net.UnknownHostException -> "Can't find the host. Is its address right, and your VPN on if it needs one?"
+            e is java.net.ConnectException || e is java.net.SocketTimeoutException -> "The host didn't answer. Is it on, and your VPN if it needs one?"
             else -> e.message ?: e.javaClass.simpleName
         }
 

@@ -16,6 +16,9 @@ import SmartTerminalCore
 final class DebugUI {
     static let shared = DebugUI()
     var subagentPopover: String?
+    /// The button to answer the next Confirm alert with, instead of showing it, and what it said.
+    var alertAnswer: String?
+    var lastAlert = "no alert"
     /// A category for the sidebar layout to pick, as a click on its row would.
     var category: TabCategory?
 }
@@ -215,12 +218,12 @@ final class DebugChannel {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.045) { session.view.send(txt: String(c)) }
             }
         case "moveSession":
-            // Drops a session of supermaschine's on a group by name, or ("-") on Ungrouped:
+            // Drops a session of the remote host's on a group by name, or ("-") on Ungrouped:
             // moveSession <session> <group>. Only notes it; nothing is opened.
             guard let w = keyWindowID else { return }
             model.performDrop(.session(a1), into: w, at: model.displayedGroups(in: w).first { $0.name == a2 }.map { .intoGroup($0.id) } ?? .end)
         case "placeSession":
-            // Drops a session of supermaschine's right before another: placeSession <session> <other>.
+            // Drops a session of the remote host's right before another: placeSession <session> <other>.
             guard let w = keyWindowID else { return }
             let target = model.tab(showing: a2).map { DropTarget.beforeTab($0.1) } ?? .beforeSession(a2)
             model.performDrop(model.tab(showing: a1).map { .tab($0.1) } ?? .session(a1), into: w, at: target)
@@ -238,11 +241,222 @@ final class DebugChannel {
             }.joined(separator: "\n")
             try? text.write(toFile: a1, atomically: true, encoding: .utf8)
         case "openSession":
-            // Clicks a session of supermaschine's in the list: attaches to it for real.
+            // Clicks a session of the remote host's in the list: attaches to it for real.
             if let w = keyWindowID { model.openSession(a1, in: w) }
         case "killSession":
-            // Ends a session of supermaschine's for real, without the question.
-            model.killSession(a1)
+            // Ends a session (shared name) for real, without the question.
+            model.close(tabs: [], ending: model.closing([], [a1]))
+        case "front":
+            // Visible without taking the focus: a covered window isn't redrawn, and what
+            // follows from drawing (resuming a tab when it's shown) waits.
+            for w in NSApp.windows where w is TerminalWindow { w.level = .floating; w.orderFrontRegardless() }
+        case "answer":
+            // The next question gets this button, and isn't shown: answer <button title>
+            DebugUI.shared.alertAnswer = a1
+            DebugUI.shared.lastAlert = "no alert"
+        case "alertText":
+            try? DebugUI.shared.lastAlert.write(toFile: a1, atomically: true, encoding: .utf8)
+        case "closeWindow":
+            // As the red button does; asks first when something runs in it.
+            NSApp.windows.first { ($0 as? TerminalWindow)?.windowID == keyWindowID }?.performClose(nil)
+        case "minimize":
+            NSApp.windows.first { ($0 as? TerminalWindow)?.windowID == keyWindowID }?.miniaturize(nil)
+        case "unloadIdle":
+            // Pretends `a1` seconds have passed (default 3 h) and runs the idle unload.
+            model.unloadIdleTabs(now: Date().addingTimeInterval(Double(a1) ?? 3 * 3600))
+        case "newTabInGroup":
+            if let g = activeTab?.groupID { model.newTab(inGroup: g) }
+        case "sidebar":
+            if let w = keyWindowID { model.toggleSidebar(w) }
+        case "toggleGroups":
+            // The toolbar's sidebar toggle, without a click.
+            // Up the dev window's own responder chain, whichever app has focus.
+            let win = NSApp.windows.first { $0 is TerminalWindow }
+            _ = win?.firstResponder?.tryToPerform(#selector(NSSplitViewController.toggleSidebar(_:)), with: nil)
+        case "layout":
+            // strip | sidebar: the tab layout (View ▸ Tabs in Columns).
+            UserDefaults.standard.set(a1, forKey: TabLayout.defaultsKey)
+        case "restoreClip":
+            // Puts history entry N back on the clipboard, as clicking the row does.
+            if let i = Int(a1), model.clipboard.entries.indices.contains(i) {
+                model.clipboard.restore(model.clipboard.entries[i])
+            }
+        case "pasteClip":
+            // Pastes history entry N (0 = newest) into the active tab, as the row's context menu does.
+            if let w = keyWindowID, let i = Int(a1), model.clipboard.entries.indices.contains(i),
+               let text = model.clipboard.pasteText(for: model.clipboard.entries[i]) {
+                model.paste(text, inWindow: w)
+            }
+        case "snapshotClaude":
+            // Renders the Claude cards for a transcript (read only), in each status:
+            // snapshotClaude <transcript.jsonl> <out-prefix>
+            let url = URL(fileURLWithPath: a1), out = a2
+            Task {
+                let usage = await TranscriptScanner.shared.usage(of: url, upTo: .max, processStart: Date().addingTimeInterval(-7_900))
+                for status in [AgentStatus.busy, .waiting, .idle] {
+                    var agent = AgentSnapshot(status: status, title: "Claude panel for the sidebar")
+                    agent.usage = usage
+                    agent.startedAt = Date().addingTimeInterval(-7_900)
+                    if status == .waiting { agent.waitingFor = "permission prompt" }
+                    let r = ImageRenderer(content: VStack(spacing: 0) {
+                        ClaudeSessionCards(agent: agent, title: "Claude panel for the sidebar", needsYou: false)
+                            .padding(10).frame(width: 300)
+                        ClaudeStatusBar(agent: agent, needsYou: false)
+                            .frame(width: 760)
+                    }.background(.background).environment(\.colorScheme, .dark))
+                    r.scale = 2
+                    if let img = r.nsImage, let tiff = img.tiffRepresentation,
+                       let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: "\(out)-\(status.rawValue).png"))
+                    }
+                }
+            }
+        case "showSubagent":
+            // Opens a subagent's popover content in a window, to capture it:
+            // showSubagent <session transcript.jsonl> <Agent tool_use id>
+            let agent = ClaudeSubagent(id: a2, description: "Subagent activity", type: "general-purpose",
+                                       background: true, status: .completed, startedAt: nil)
+            let w = NSWindow(contentViewController: NSHostingController(rootView:
+                SubagentPopover(agent: agent, stale: false, transcriptPath: a1)))
+            w.title = "Subagent"
+            w.makeKeyAndOrderFront(nil)
+            debugWindows.append(w)
+        case "subagentPopover":
+            // Opens (N = 0 is the newest) or closes (no N) a subagent's hover popover.
+            let subs = activeTab.flatMap { model.agents[$0.id]?.usage?.subagents } ?? []
+            DebugUI.shared.subagentPopover = Int(a1).flatMap { n in subs.reversed().dropFirst(n).first?.id }
+        case "activate":
+            NSApp.activate()
+            NSApp.windows.first { $0 is TerminalWindow }?.makeKeyAndOrderFront(nil)
+        case "snapshotSidebar":
+            // Renders the panel on its own, e.g. to check rows at a fixed size.
+            guard let w = keyWindowID else { return }
+            // ImageRenderer draws ScrollViews as placeholders, so rows go in a plain stack.
+            let entries = model.clipboard.entries
+            let panel = entries.isEmpty ? AnyView(SidebarView(windowID: w, model: model)) : AnyView(
+                VStack(spacing: 6) {
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
+                        ClipRow(entry: e, isConfirmed: a2 == "confirm" && i == 1, isFlashing: i == 0,
+                                copy: {}, paste: {}, delete: {})
+                    }
+                    Spacer()
+                }.padding(10))
+            let r = ImageRenderer(content: panel
+                .frame(width: 280, height: 520).background(.background).environment(\.colorScheme, .dark))
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation,
+               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: a1))
+            }
+        case "category":
+            // Picks a groups-column row: category all | ungrouped | <group name>
+            guard let w = keyWindowID else { return }
+            DebugUI.shared.category = switch a1 {
+            case "all": .all
+            case "ungrouped": .ungrouped
+            default: model.displayedGroups(in: w).first { $0.name == a1 }.map { .group($0.id) }
+            }
+        case "history":
+            // Back or Forward through the tabs shown: history -1|1
+            if let w = keyWindowID, let d = Int(a1) { model.goInHistory(d, in: w) }
+        case "newWindow":
+            model.newWindow()
+        case "select":
+            if let w = keyWindowID, let n = Int(a1) {
+                model.update(w) { $0.selectNumber(n) }
+                if let t = model.window(w)?.activeTabID { model.select(t) } // same path as a click
+            }
+        case "rename":
+            if let t = activeTab { model.rename(tab: t.id, to: a1) }
+        case "group":
+            guard let t = activeTab else { return }
+            model.createGroup(with: t.id)
+            model.editingGroupID = nil
+            if let g = keyWindowID.flatMap({ model.window($0)?.tab(t.id)?.groupID }) {
+                model.updateGroup(g) { g in
+                    g.name = a1
+                    if let c = GroupColor(rawValue: a2) { g.color = c }
+                }
+            }
+        case "joinPrevGroup":
+            // Moves the active tab into the group of the tab left of it.
+            guard let w = keyWindowID, let win = model.window(w), let t = win.activeTab,
+                  let i = win.index(of: t.id), i > 0, let g = win.tabs[i - 1].groupID else { return }
+            model.addTab(t.id, toGroup: g)
+        case "toggleGroup":
+            // Collapses or expands a group by name, whichever tab is active.
+            if let w = keyWindowID, let g = model.window(w)?.orderedGroups.first(where: { $0.name == a1 }) {
+                model.toggleCollapsed(g.id)
+            }
+        case "collapse":
+            if let g = activeTab?.groupID { model.toggleCollapsed(g) }
+        case "editGroup":
+            model.editingGroupID = activeTab?.groupID
+        case "renaming":
+            model.renamingTabID = activeTab?.id
+        case "moveTabToNewWindow":
+            if let t = activeTab { model.moveTabToNewWindow(t.id) }
+        case "type":
+            if let t = activeTab, let s = model.sessions.existing(t.id) {
+                s.view.send(txt: a1.replacingOccurrences(of: "\\n", with: "\r"))
+            }
+        case "typeSlow":
+            // Types into the active tab one character at a time, like a person (demo recording).
+            guard let t = activeTab, let session = model.sessions.existing(t.id) else { return }
+            let chars = Array(a1.replacingOccurrences(of: "\\n", with: "\r"))
+            for (i, c) in chars.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.045) { session.view.send(txt: String(c)) }
+            }
+        case "moveSession":
+            // Drops a session of the remote host's on a group by name, or ("-") on Ungrouped:
+            // moveSession <session> <group>. Only notes it; nothing is opened.
+            guard let w = keyWindowID else { return }
+            model.performDrop(.session(a1), into: w, at: model.displayedGroups(in: w).first { $0.name == a2 }.map { .intoGroup($0.id) } ?? .end)
+        case "placeSession":
+            // Drops a session of the remote host's right before another: placeSession <session> <other>.
+            guard let w = keyWindowID else { return }
+            let target = model.tab(showing: a2).map { DropTarget.beforeTab($0.1) } ?? .beforeSession(a2)
+            model.performDrop(model.tab(showing: a1).map { .tab($0.1) } ?? .session(a1), into: w, at: target)
+        case "dumpRows":
+            // The session list as shown: dumpRows <file>, one category after the other.
+            guard let w = keyWindowID else { return }
+            let lists = [("All", TabCategory.all), ("Ungrouped", .ungrouped)] + model.displayedGroups(in: w).map { ($0.name, .group($0.id)) }
+            let text = lists.map { name, c in
+                "\(name): " + model.rows(in: c, window: w).map {
+                    switch $0 {
+                    case .tab(let t): "[" + HostSessions.rowKey(of: t, live: model.liveRemote) + "]"
+                    case .unopened(let s): s.name
+                    }
+                }.joined(separator: " ")
+            }.joined(separator: "\n")
+            try? text.write(toFile: a1, atomically: true, encoding: .utf8)
+        case "openSession":
+            // Clicks a session of the remote host's in the list: attaches to it for real.
+            if let w = keyWindowID { model.openSession(a1, in: w) }
+        case "killSession":
+            // Ends a session (shared name) for real, without the question.
+            model.close(tabs: [], ending: model.closing([], [a1]))
+        case "front":
+            // Visible without taking the focus: a covered window isn't redrawn, and what
+            // follows from drawing (resuming a tab when it's shown) waits.
+            for w in NSApp.windows where w is TerminalWindow { w.level = .floating; w.orderFrontRegardless() }
+        case "alertText":
+            // What the alert on screen says, and its buttons: alertText <file>
+            func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? (v as? NSButton).map { ["[\($0.title)]"] } ?? []) + v.subviews.flatMap(texts) }
+            let out = NSApp.modalWindow?.contentView.map(texts)?.filter { !$0.isEmpty }.joined(separator: "\n") ?? "no alert"
+            try? out.write(toFile: a1, atomically: true, encoding: .utf8)
+        case "clickAlert":
+            func buttons(_ v: NSView) -> [NSButton] { [v as? NSButton].compactMap { $0 } + v.subviews.flatMap(buttons) }
+            NSApp.modalWindow?.contentView.map(buttons)?.first { $0.title == a1 }?.performClick(nil)
+        case "closeWindow":
+            NSApp.windows.first { ($0 as? TerminalWindow)?.windowID == keyWindowID }?.performClose(nil)
+        case "disconnect":
+            if let t = activeTab { model.disconnect(t.id) }
+        case "requestClose":
+            // Close Tab on the active tab, question included.
+            if let t = activeTab { model.requestCloseTab(t.id) }
+        case "requestCloseGroup":
+            if let w = keyWindowID, let g = model.displayedGroups(in: w).first(where: { $0.name == a1 }) { model.closeGroup(g.id) }
         case "tabToGroup":
             // Drops the active tab on a group by name.
             guard let w = keyWindowID, let t = activeTab,

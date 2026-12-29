@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftTerm
 import GameController
+import SmartTerminalCore
 
 /// The terminal column: a header band like the Mac's, then the session's terminal,
 /// or the setup card while the host isn't reachable.
@@ -13,11 +14,13 @@ struct DetailColumn: View {
             Group {
                 if let name = model.selected, model.sessions.contains(where: { $0.name == name }) {
                     TerminalHost(model: model, session: name).id(name)
-                } else if case .connected = model.host.state {
+                } else if case .connected = model.primary?.state {
                     ContentUnavailableView("No Session", systemImage: "terminal",
                                            description: Text("Pick a session, or press ⌘T for a new one."))
+                } else if let host = model.primary {
+                    ConnectCard(model: model, host: host)
                 } else {
-                    ConnectCard(host: model.host)
+                    HostForm(model: model)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -68,14 +71,13 @@ struct DetailColumn: View {
                 .accessibilityLabel("Show Sessions")
             }
             VStack(alignment: .leading, spacing: 1) {
-                if let s {
-                    let h = model.host(of: s.name)
+                if let s, let h = model.host(of: s.name) {
                     Text(model.title(of: s)).font(.title3.weight(.bold)).lineLimit(1).truncationMode(.middle)
                     Text((h.sleeps ? h.displayName + "  " : "") + h.pretty(s.path))
                         .font(.subheadline).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.head)
                 } else {
-                    Text(model.host.displayName).font(.title3.weight(.bold))
+                    Text(model.primary?.displayName ?? "Smart Terminal").font(.title3.weight(.bold))
                 }
             }
             Spacer(minLength: 8)
@@ -150,7 +152,7 @@ private struct TerminalHost: UIViewRepresentable {
         let pane = model.pane(for: session)
         container.pane = pane
         container.claim()
-        if pane.state == .idle || pane.state == .ended, let client = model.host(of: session).client {
+        if pane.state == .idle || pane.state == .ended, let client = model.host(of: session)?.client {
             if pane.state == .ended { pane.detach() }
             pane.attach(using: client)
         }
@@ -195,6 +197,7 @@ final class PaneContainer: UIView {
 
 /// Shown until the host accepts this iPad: its public key to add, and the error.
 private struct ConnectCard: View {
+    let model: PadModel
     let host: Host
     @State private var copied = false
 
@@ -219,6 +222,7 @@ private struct ConnectCard: View {
                 Button("Connect") { host.connect() }
                     .buttonStyle(.borderedProminent)
                     .disabled(host.state == .connecting)
+                Button(model.host == nil ? "Add Host…" : "Change Host…") { model.editingHost = true }
             }
         }
         .frame(maxWidth: 520, alignment: .leading)
@@ -232,5 +236,46 @@ private struct ConnectCard: View {
         case .connected: "Connected"
         case .failed: "Couldn't connect to \(host.displayName)"
         }
+    }
+}
+
+/// Asks for the remote host: the first thing shown when the Mac app shares none over
+/// iCloud, and a sheet to change it later.
+struct HostForm: View {
+    let model: PadModel
+    @State private var address = ""
+    @State private var user = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Remote Host", systemImage: "server.rack").font(.headline)
+            Text("A computer with tmux that this \(UIDevice.current.model) can reach over SSH. Smart Terminal on your Mac can share its own over iCloud instead.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            TextField("Address, such as server.example.com", text: $address)
+                .keyboardType(.URL)
+            TextField("User name", text: $user)
+                .onSubmit { if let typed { model.setHost(typed) } }
+            HStack {
+                Button("Connect") { model.setHost(typed) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(typed == nil)
+                if model.typedHost != nil {
+                    Button(model.sharedHost.map { "Use \(RemoteHost.shortName($0.host)) from Your Mac" } ?? "Remove", role: .destructive) { model.setHost(nil) }
+                }
+                if model.editingHost { Button("Cancel") { model.editingHost = false } }
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .frame(maxWidth: 520, alignment: .leading)
+        .padding(28)
+        .onAppear { address = model.host?.address ?? ""; user = model.host?.user ?? "" }
+    }
+
+    /// Nil while something is missing or can't be right.
+    private var typed: HostAddress? {
+        let a = address.trimmingCharacters(in: .whitespaces), u = user.trimmingCharacters(in: .whitespaces)
+        return !u.isEmpty && RemoteHost(address: a, user: u).isValid ? HostAddress(host: a, user: u) : nil
     }
 }

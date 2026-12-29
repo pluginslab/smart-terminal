@@ -202,10 +202,10 @@ struct GroupContextMenu: View {
         }
         Divider()
         Button("Ungroup") { model.ungroup(group.id) }
-        if hasTabs {
-            Button("Move Group to New Window") { model.moveGroupToNewWindow(group.id) }
+        if hasTabs { Button("Move Group to New Window") { model.moveGroupToNewWindow(group.id) } }
+        if !model.rows(in: .group(group.id), window: windowID).isEmpty {
             Divider()
-            Button("Close Group") { model.closeGroup(group.id) }
+            Button("Close Group…", role: .destructive) { model.closeGroup(group.id) }
         }
     }
 }

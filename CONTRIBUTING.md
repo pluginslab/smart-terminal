@@ -42,6 +42,7 @@ Sources/SmartTerminalCore/     no UI, fully unit-tested
   WindowLayout.swift           one window: every tab/group operation + invariants
   AppLayout.swift              all windows, cross-window moves, detach
   LayoutStore.swift            JSON persistence
+  LocalSettings.swift          settings.json: the remote host, your launchers
   ShellTitle.swift             user@host:path title parsing
   ClaudeCode.swift             Claude titles, session files, transcripts, resume command
   TerminalImport.swift         import planning (group by folder)
@@ -79,6 +80,17 @@ If you add a tab or group operation, add a unit test for it and make sure the
 invariant fuzz test still passes. Test data must be invented: no real host names,
 folders or session names.
 
+To keep names of your own machines, clients and projects out of the repository, install
+the check and list them, one regular expression per line, in a file outside it:
+
+```bash
+ln -s "$PWD/scripts/pre-push" "$(git rev-parse --git-common-dir)/hooks/pre-push"
+$EDITOR ~/.config/smart-terminal/private-words.txt
+```
+
+It looks at every file in what you push and at the new commit messages. Without a list it
+does nothing.
+
 ## Screenshot
 
 `assets/screenshot.png` is taken from the app itself, with nothing real in it:
@@ -114,6 +126,6 @@ UI changes visibly, retake it in the same PR.
 ## Releases (maintainers)
 
 Bump `VERSION`, move the Unreleased notes under `## [X.Y.Z]`, then run
-`scripts/release.sh`. It builds a universal binary, signs it with a Developer ID
+`NOTARY_PROFILE=<your notarytool profile> scripts/release.sh`. It builds a universal binary, signs it with a Developer ID
 under the hardened runtime, notarizes and staples the app and the DMG, and checks
 both with Gatekeeper. It refuses to run without a changelog entry for the version.

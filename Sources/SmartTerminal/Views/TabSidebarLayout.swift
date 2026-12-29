@@ -15,7 +15,7 @@ enum TabLayout: String {
 }
 
 /// What the left column has selected; the middle column lists its tabs, and
-/// supermaschine's sessions that belong there but aren't open in a tab.
+/// The running sessions that belong there but aren't open in a tab.
 enum TabCategory: Hashable {
     case all, ungrouped, group(UUID)
 
@@ -90,10 +90,11 @@ struct TabSidebarLayout<Detail: View>: View {
                 try? await Task.sleep(for: .seconds(4))
             }
         }
-        // supermaschine's tmux sessions, also only while on screen.
+        // The running tmux sessions, also only while on screen.
         .task(id: windowID) {
             while !Task.isCancelled {
                 model.host.refresh()
+                model.mac.refresh()
                 try? await Task.sleep(for: .seconds(10))
             }
         }
@@ -239,7 +240,7 @@ private struct CategoryRow: View {
     let title: String
     let icon: CategoryIcon
     let tabs: [TerminalTab]
-    /// Sessions on supermaschine that belong here and no tab shows; counted with the tabs.
+    /// Running sessions that belong here and no tab shows; counted with the tabs.
     var unopened = 0
     let model: AppModel
     let selected: Bool
@@ -488,8 +489,8 @@ private struct SessionList: View {
                             Divider().overlay(palette?.line ?? .clear).padding(.horizontal, 12)
                         }
                     }
-                    if category == .ungrouped, model.host.unreachable {
-                        Text("\(HostSessions.host) can’t be reached, so its sessions aren’t listed.")
+                    if category == .ungrouped, model.host.unreachable, let host = HostSessions.host {
+                        Text("\(host.name) can’t be reached, so its sessions aren’t listed.")
                             .font(.callout).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12).padding(.vertical, 9)
@@ -608,6 +609,8 @@ private struct SessionRow: View {
                 .fill(isActive ? AnyShapeStyle(paletteForAccent?.selection ?? Color.accentColor) : AnyShapeStyle(Color.primary.opacity(hovering ? 0.06 : 0)))
         }
         .foregroundStyle(isActive ? onAccentColor : Color.primary)
+        // Running, but not connected here; a click connects.
+        .opacity(model.isDisconnected(tab) && !isActive ? 0.6 : 1)
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onHover { hovering = $0 }
         .onChange(of: model.currentDrag) { _, _ in hovering = false }
@@ -712,7 +715,7 @@ private struct SessionRow: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(isActive ? AnyShapeStyle(onAccentColor.opacity(0.85)) : AnyShapeStyle(.secondary))
-        .help("Close Tab (⌘W)")
+        .help(model.session(of: tab.id) == nil ? "Close Tab (⌘W)" : "Close Session (⌘W)")
     }
 
     private func commitRename() {
@@ -722,12 +725,13 @@ private struct SessionRow: View {
     }
 }
 
-/// A session on supermaschine no tab here shows: its name, then folder, last activity,
+/// A running session no tab here shows: its name, then folder, last activity,
 /// and whether a client elsewhere (the iPad, another terminal) is attached. A click
 /// opens it in a new tab; dragged, it joins a group without opening.
 private struct UnopenedRow: View {
     let windowID: UUID
     let session: RemoteTmuxSession
+    private var title: String { model.title(ofSession: session.name) }
     /// Shown as a color bar in "All Sessions", as on the tabs' rows.
     let group: TabGroup?
     let model: AppModel
@@ -740,13 +744,17 @@ private struct UnopenedRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(session.name).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(title).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     if session.attached > 0 {
                         TmuxPill(label: "attached elsewhere",
                                  help: session.attached == 1 ? "1 client attached" : "\(session.attached) clients attached",
                                  onAccent: false)
                     }
+                    Button { model.requestCloseSession(session.name) } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 16, height: 16)
+                    }
+                    .buttonStyle(.plain).help("Close Session").opacity(hovering ? 1 : 0)
                 }
                 HStack(spacing: 4) {
                     Text(session.displayPath).lineLimit(1).truncationMode(.head).layoutPriority(-1)
@@ -766,9 +774,9 @@ private struct UnopenedRow: View {
         .onHover { hovering = $0 }
         .onChange(of: model.currentDrag) { _, _ in hovering = false }
         .onTapGesture { model.openSession(session.name, in: windowID) }
-        .help("Open “\(session.name)” on \(HostSessions.host) in a new tab")
+        .help("Connect to “\(HostSessions.tmuxName(session.name))” on \(HostSessions.place(of: session.name))")
         .contextMenu {
-            Button("Open in New Tab") { model.openSession(session.name, in: windowID) }
+            Button("Connect") { model.openSession(session.name, in: windowID) }
             Divider()
             let current = model.shared.group(of: session.name)
             Button("Add to New Group") { model.createGroup(withSession: session.name) }
@@ -784,7 +792,7 @@ private struct UnopenedRow: View {
             }
             if current != nil { Button("Remove from Group") { model.moveSession(session.name, to: nil) } }
             Divider()
-            Button("Close tmux Session…", role: .destructive) { model.requestKillSession(session.name) }
+            Button("Close Session…", role: .destructive) { model.requestCloseSession(session.name) }
         }
         .overlay(alignment: .top) { if hint == .beforeSession(session.name) { dropLine.offset(y: -2) } }
         .overlay(alignment: .bottom) { if hint == .afterSession(session.name) { dropLine.offset(y: 2) } }
@@ -792,7 +800,7 @@ private struct UnopenedRow: View {
             model.beginDrag(.session(session.name))
             return NSItemProvider(item: session.name as NSString, typeIdentifier: UTType.smartTerminalTab.identifier)
         } preview: {
-            Text(session.name).font(.system(size: 12, weight: .medium)).padding(.horizontal, 12)
+            Text(title).font(.system(size: 12, weight: .medium)).padding(.horizontal, 12)
                 .frame(height: 26)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
         }

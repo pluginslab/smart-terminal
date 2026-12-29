@@ -12,7 +12,7 @@ enum TranscribeError: LocalizedError {
 }
 
 /// One multipart POST in the OpenAI `/v1/audio/transcriptions` shape. Works against
-/// llm-router, Speaches, whisper.cpp's server and OpenAI alike.
+/// LiteLLM, Speaches, whisper.cpp's server and OpenAI alike.
 struct Transcriber {
     let config: DictationConfig
 

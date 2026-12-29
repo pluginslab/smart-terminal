@@ -7,7 +7,7 @@ import java.net.URL
 
 /**
  * Voice commands for a plain shell, as on the iPad: what you said, plus where the pane is
- * (host, folder, a listing, recent history, the screen), goes to llm-router once, and the one
+ * (host, folder, a listing, recent history, the screen), goes to that endpoint once, and the one
  * command it answers with is typed into the terminal without Return. You read it and press
  * return yourself. One round: it gets it or it asks, never a follow-up.
  *

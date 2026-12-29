@@ -179,13 +179,20 @@ private func snap(_ groups: [(Int, String)], _ sessions: [String: Int] = [:]) ->
         s.macAddress = MacAddress(host: "my-mac", user: "me")
         _ = s.sync(snap([(1, "Work")]))
         #expect(s.macAddress == MacAddress(host: "my-mac", user: "me"))
+        #expect(s.hostAddress == nil)
+        s.hostAddress = HostAddress(host: "devbox", user: "dev")
+        s.hostAddress = nil // no host on this Mac: another one's stays
+        #expect(s.hostAddress == HostAddress(host: "devbox", user: "dev"))
+        #expect(s.macAddress == MacAddress(host: "my-mac", user: "me"))
     }
 }
 
 @Suite struct GroupTrackerTests {
+    init() { useTestHost() }
+
     private func tab(_ n: Int, _ session: String?, group: Int? = nil) -> TerminalTab {
         var t = TerminalTab(id: id(100 + n), groupID: group.map(id))
-        t.remoteSession = session.map(HostSessions.attachRef)
+        t.remoteSession = session.map { HostSessions.attachRef($0, on: testHost) }
         return t
     }
     private func layout(_ tabs: [TerminalTab], _ groups: [(Int, String)]) -> AppLayout {

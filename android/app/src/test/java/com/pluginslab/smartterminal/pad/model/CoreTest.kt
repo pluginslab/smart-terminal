@@ -1,5 +1,6 @@
 package com.pluginslab.smartterminal.pad.model
 
+import com.pluginslab.smartterminal.pad.remote.Host
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,12 +59,19 @@ class CoreTest {
         assertNull(ClaudeTitle.parse(""))
     }
 
+    @Test fun hostAddresses() {
+        assertEquals("devbox", Host.shortName("devbox.example.com"))
+        assertEquals("10.0.0.5", Host.shortName("10.0.0.5"))
+        assertTrue(Host.isValid("devbox", "me"))
+        for ((a, u) in listOf("" to "me", "devbox" to "", "me@devbox" to "me", "dev box" to "me")) assertFalse(Host.isValid(a, u))
+    }
+
     @Test fun sessionRecords() {
         val r = ClaudeSessionRecord.parse(
-            """{"pid":42,"sessionId":"abc","cwd":"/home/x","status":"shell","name":"\"Kanban\"","nameSource":"user","statusUpdatedAt":1000}"""
+            """{"pid":42,"sessionId":"abc","cwd":"/home/x","status":"shell","name":"\"Board\"","nameSource":"user","statusUpdatedAt":1000}"""
         )!!
         assertEquals(AgentStatus.Busy, r.agentStatus)
-        assertEquals("Kanban", r.meaningfulName)
+        assertEquals("Board", r.meaningfulName)
         assertTrue(r.isStale(nowMillis = 1000L + 601_000))
         assertFalse(r.isStale(nowMillis = 1000L + 599_000))
         val derived = r.copy(nameSource = "derived")

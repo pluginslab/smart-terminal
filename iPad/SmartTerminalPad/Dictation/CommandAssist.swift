@@ -1,13 +1,12 @@
 import Foundation
 
 /// Voice commands for a plain shell: what you said, plus where the pane is (host,
-/// folder, a listing, recent history, the screen), goes to llm-router once, and the
+/// folder, a listing, recent history, the screen), goes to that endpoint once, and the
 /// one command it answers with is typed into the terminal without Return. You read
 /// it and press return yourself. One round: it gets it or it asks, never a follow-up.
 ///
-/// The endpoint and key come from `~/.config/smart-terminal/assist.json` on the host
-/// (a llm-router virtual key scoped to fast/code/transcribe), read over the app's SSH
-/// connection like Glossa's config, so nothing is kept on the device.
+/// The endpoint and key come from `~/.config/smart-terminal/assist.json` on the host,
+/// read over the app's SSH connection like Glossa's config, so nothing is kept on the device.
 struct CommandAssist {
     struct Config: Decodable {
         var endpoint: String

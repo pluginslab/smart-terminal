@@ -24,7 +24,7 @@ import javax.crypto.spec.GCMParameterSpec
  *
  * ecdsa-sha2-nistp256, kept encrypted under an AES key in the Android Keystore that never
  * leaves it (this device only). The iPad keeps its ed25519 key in the keychain the same way.
- * A key that signs inside the Keystore itself is a later step (see docs/android-plan.md).
+ * A key that signs inside the Keystore itself is a later step.
  */
 object DeviceKey {
     private const val PREFS = "deviceKey"
