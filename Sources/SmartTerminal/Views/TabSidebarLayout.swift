@@ -148,21 +148,30 @@ private struct HeaderButton: View {
     var highlighted = false
     var enabled = true
     let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { HeaderSymbol(symbol: symbol, highlighted: highlighted, enabled: enabled) }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .help(help)
+    }
+}
+
+/// What a header button looks like; the + menu too.
+private struct HeaderSymbol: View {
+    let symbol: String
+    var highlighted = false
+    var enabled = true
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(highlighted ? Color.accentColor : enabled ? Color.primary : Color.primary.opacity(0.3))
-                .frame(width: 32, height: 28)
-                .background(Capsule().fill(Color.primary.opacity(hovering && enabled ? 0.1 : 0)))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .onHover { hovering = $0 }
-        .help(help)
+        Image(systemName: symbol)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(highlighted ? Color.accentColor : enabled ? Color.primary : Color.primary.opacity(0.3))
+            .frame(width: 32, height: 28)
+            .background(Capsule().fill(Color.primary.opacity(hovering && enabled ? 0.1 : 0)))
+            .contentShape(Capsule())
+            .onHover { hovering = $0 }
     }
 }
 
@@ -526,7 +535,10 @@ private struct SessionList: View {
             }
             Spacer(minLength: 4)
             GlassGroup {
-                HeaderButton(symbol: "plus", help: "New Tab Here (⌘T)", action: newTab)
+                LaunchMenu(model: model, windowID: windowID, group: categoryGroup) {
+                    HeaderSymbol(symbol: "plus")
+                }
+                .help("New Session")
             }
         }
         // Collapsed sidebar: the traffic lights and the toggle sit where the title would.
@@ -545,11 +557,8 @@ private struct SessionList: View {
         }
     }
 
-    private func newTab() {
-        switch category {
-        case .group(let g): model.newTab(inGroup: g, window: windowID)
-        case .all, .ungrouped: model.newTab(in: windowID, nextToActive: false)
-        }
+    private var categoryGroup: UUID? {
+        if case .group(let g) = category { g } else { nil }
     }
 }
 

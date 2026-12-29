@@ -62,6 +62,20 @@ final class DebugChannel {
             snapshot(to: a1)
         case "lock":
             AppLock.shared.lock()
+        case "launch":
+            // Picks an entry of the + menu by name, in the active tab's group: launch <template>
+            if let w = keyWindowID, let t = model.settings.menu.first(where: { $0.name == a1 }) {
+                model.launch(t, in: w, group: activeTab?.groupID)
+            }
+        case "settings":
+            // Opens a Settings pane and writes a picture of it: settings templates|host|appearance <file>
+            model.showSettings(["host": .host, "appearance": .appearance][a1] ?? .templates)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard let v = NSApp.windows.first(where: { $0.title == "Smart Terminal Settings" })?.contentView?.superview,
+                      let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a2))
+            }
         case "newTab":
             if let w = keyWindowID { model.newTab(in: w, nextToActive: a1 != "end") }
         case "closeTab":

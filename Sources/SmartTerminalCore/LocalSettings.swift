@@ -13,7 +13,7 @@ public struct RemoteHost: Codable, Equatable, Sendable {
     public var aliases: [String]
     /// The folder a new session starts in, as the host's shell reads it (`~/work`).
     public var folder: String?
-    /// What a new session runs; the login shell when not given.
+    /// What a new session runs (`{name}` is its name); the login shell when not given.
     public var command: String?
 
     public init(address: String, user: String? = nil, aliases: [String] = [], folder: String? = nil, command: String? = nil) {
@@ -68,26 +68,48 @@ public struct RemoteHost: Codable, Equatable, Sendable {
     }
 }
 
-/// What is particular to your setup, read once at launch from `settings.json` in the
-/// app's support folder. Without the file there is no host, and nothing asks for one.
+/// What is particular to your setup: `settings.json` in the app's support folder, read at
+/// launch and written by the Settings window. Without the file there is no host, and nothing asks for one.
 public struct LocalSettings: Codable, Equatable, Sendable {
     public var host: RemoteHost?
     /// Your own commands that connect to a tmux session ("work" for `work api`). A tab one
     /// of them runs in is named after its session, as with ssh and tmux themselves.
     public var launchers: [String]
+    /// The + menu; nil until you change it (see LaunchTemplate.defaults).
+    public var templates: [LaunchTemplate]?
 
-    public init(host: RemoteHost? = nil, launchers: [String] = []) { self.host = host; self.launchers = launchers }
+    public init(host: RemoteHost? = nil, launchers: [String] = [], templates: [LaunchTemplate]? = nil) {
+        self.host = host; self.launchers = launchers; self.templates = templates
+    }
+
+    /// What the + menu shows.
+    public var menu: [LaunchTemplate] { templates ?? LaunchTemplate.defaults(host: host) }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         host = try c.decodeIfPresent(RemoteHost.self, forKey: .host)
         launchers = try c.decodeIfPresent([String].self, forKey: .launchers) ?? []
+        templates = try c.decodeIfPresent([LaunchTemplate].self, forKey: .templates)
     }
 
     /// Nil when there is no file. Throws when there is one that can't be read.
     public static func load(from url: URL) throws -> LocalSettings? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return try JSONDecoder().decode(LocalSettings.self, from: Data(contentsOf: url))
+    }
+
+    /// A file that can't be read is kept aside, not written over.
+    public func save(to url: URL) throws {
+        let fm = FileManager.default
+        do { _ = try Self.load(from: url) } catch {
+            let aside = url.appendingPathExtension("corrupt")
+            try? fm.removeItem(at: aside)
+            try fm.moveItem(at: url, to: aside)
+        }
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try e.encode(self).write(to: url, options: .atomic)
     }
 
     private static let shared = Mutex(LocalSettings())

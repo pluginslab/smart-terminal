@@ -210,6 +210,42 @@ enum Confirm {
         return run(alert) == .alertFirstButtonReturn
     }
 
+    /// Asks for what a template leaves open. Nil on Cancel.
+    @MainActor
+    static func start(_ template: LaunchTemplate, name: String?, folder: String?) -> (name: String, folder: String)? {
+        let alert = NSAlert()
+        alert.messageText = template.name
+        alert.informativeText = name != nil ? "A session that is already running opens as it is." : ""
+        func field(_ value: String?, _ placeholder: String) -> NSTextField? {
+            guard let value else { return nil }
+            let f = NSTextField(string: value)
+            f.placeholderString = placeholder
+            f.setAccessibilityLabel(placeholder)
+            f.widthAnchor.constraint(equalToConstant: 260).isActive = true
+            return f
+        }
+        let nameField = field(name, "Session name"), folderField = field(folder, "Folder")
+        let fields = [nameField, folderField].compactMap { $0 }
+        let stack = NSStackView(views: fields)
+        stack.orientation = .vertical
+        stack.frame.size = stack.fittingSize
+        alert.accessoryView = stack
+        nameField?.nextKeyView = folderField
+        alert.addButton(withTitle: "Start")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = fields.first
+        guard run(alert) == .alertFirstButtonReturn else { return nil }
+        return (nameField?.stringValue ?? "", folderField?.stringValue ?? "")
+    }
+
+    @MainActor
+    static func cantStart(_ template: LaunchTemplate, _ error: any Error) {
+        let alert = NSAlert()
+        alert.messageText = "“\(template.name)” can’t start"
+        alert.informativeText = error.localizedDescription
+        _ = run(alert)
+    }
+
     /// Asks before closing rows ends their tmux sessions.
     @MainActor
     static func closeSessions(_ sessions: [AppModel.ClosableSession], alsoRunning busy: [String]) -> Bool {

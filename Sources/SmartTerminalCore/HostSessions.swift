@@ -127,7 +127,8 @@ public enum HostSessions {
     /// connected by hand and Reconnect works after a restart.
     public static func attachRef(_ name: String, on host: RemoteHost) -> RemoteSessionRef {
         var tmux = "tmux new-session -A -s \(AgentSessionRef.shellQuote(name))"
-        switch (host.folder.map(quotePath), host.command) {
+        let command = host.command?.replacingOccurrences(of: "{name}", with: name)
+        switch (host.folder.map(quotePath), command) {
         case (let folder?, let command?): tmux += " " + TmuxKill.quote("cd \(folder) && \(command)")
         case (nil, let command?): tmux += " " + TmuxKill.quote(command)
         case (let folder?, nil): tmux += " -c " + folder
@@ -137,7 +138,7 @@ public enum HostSessions {
     }
 
     /// Quoted for a shell, which still expands a leading `~/`.
-    private static func quotePath(_ path: String) -> String {
+    static func quotePath(_ path: String) -> String {
         if path == "~" { return path }
         guard path.hasPrefix("~/") else { return AgentSessionRef.shellQuote(path) }
         let rest = String(path.dropFirst(2))

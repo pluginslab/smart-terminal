@@ -1,6 +1,8 @@
 # Changelog
 
 ## [Unreleased]
+- Every + shows a menu of templates: Shell, Claude and Claude in tmux to begin with, and your own. A template says where a session runs (this Mac or the remote host), in tmux or straight in the tab, its name and folder, the command, environment variables to set or remove, ports to forward, a check to make first, and folders it never starts in. Edit them in Settings ▸ New Sessions. ⌘T still opens a plain shell.
+- Settings ▸ Remote Host sets the host without editing `settings.json`, and takes effect at once.
 - Settings (⌘,): pick the terminal theme from a visual list of your macOS Terminal profiles (read live from Terminal, shown as previews). Picking one applies it to every open terminal at once; edit or add profiles in Terminal ▸ Settings ▸ Profiles.
 
 ## [0.23.0] - 2026-12-29

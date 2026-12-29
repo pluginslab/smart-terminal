@@ -2,9 +2,24 @@ import AppKit
 import SwiftUI
 import SmartTerminalCore
 
-/// Smart Terminal's Settings window. For now it hosts the Appearance pane — a read-only picker
-/// of the macOS Terminal app's profiles, shown as live previews. Editing happens in Terminal.
+/// Smart Terminal's Settings window.
 struct SettingsView: View {
+    @Bindable var model: AppModel
+    enum Pane: Hashable { case templates, host, appearance }
+
+    var body: some View {
+        TabView(selection: $model.settingsPane) {
+            Tab("New Sessions", systemImage: "plus", value: Pane.templates) { TemplatesPane(model: model) }
+            Tab("Remote Host", systemImage: "server.rack", value: Pane.host) { HostPane(model: model) }
+            Tab("Appearance", systemImage: "paintpalette", value: Pane.appearance) { AppearancePane(model: model) }
+        }
+        .frame(minWidth: 680, idealWidth: 760, minHeight: 480, idealHeight: 620)
+    }
+}
+
+/// A read-only picker of the macOS Terminal app's profiles, shown as live previews.
+/// Editing happens in Terminal.
+private struct AppearancePane: View {
     @Bindable var model: AppModel
     /// Read once when shown; Terminal's profiles rarely change while this window is open.
     @State private var profiles: [TerminalProfile] = []
@@ -31,6 +46,10 @@ struct SettingsView: View {
                     }
                 }
 
+                Toggle("Follow Terminal’s default profile", isOn: Binding(
+                    get: { TerminalProfile.selectedName == nil },
+                    set: { model.selectTerminalProfile($0 ? nil : model.activeProfileName) }))
+
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "info.circle").foregroundStyle(.secondary).font(.caption)
                     Text("Profiles — colors, font and cursor — come from the macOS Terminal app, read-only here. To add or edit one, open Terminal and choose Settings ▸ Profiles.")
@@ -39,7 +58,7 @@ struct SettingsView: View {
                 .padding(.top, 2)
 
                 Button {
-                    SettingsView.openTerminal()
+                    Self.openTerminal()
                 } label: {
                     Label("Open Terminal", systemImage: "arrow.up.forward.app")
                 }
@@ -47,7 +66,6 @@ struct SettingsView: View {
             }
             .padding(20)
         }
-        .frame(minWidth: 520, idealWidth: 560, minHeight: 440, idealHeight: 520)
         .onAppear { profiles = model.availableProfiles }
     }
 

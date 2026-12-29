@@ -38,6 +38,7 @@ final class HostSessionStore {
             let claudes = output.map(HostSessions.claudes)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    guard host == HostSessions.host else { return } // asked before it changed
                     self.received(listed)
                     guard let claudes else { return }
                     for (session, name) in self.renames.observe(claudes) { self.onRename?(session, name) }
@@ -91,6 +92,16 @@ final class HostSessionStore {
                 }
             }
         }
+    }
+
+    /// Another host was set up: what is listed isn't its, and has not ended either.
+    func hostChanged() {
+        sessions = []
+        lastListed = []
+        unreachable = false
+        inFlight = false
+        renames = RenameTracker()
+        refresh(force: true)
     }
 
     private func forget(_ name: String) {

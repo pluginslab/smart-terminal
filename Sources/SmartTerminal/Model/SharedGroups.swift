@@ -309,7 +309,7 @@ extension AppModel {
 
     /// Tells the iPhone and iPad where the remote host is, and where this Mac's own tmux
     /// sessions are (its Remote Login).
-    private func shareAddress() {
+    func shareAddress() {
         groupSync?.hostAddress = HostSessions.host.map { HostAddress(host: $0.address, user: $0.user ?? NSUserName()) }
         let app = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
         guard let tailscale = Shell.which("tailscale") ?? (FileManager.default.isExecutableFile(atPath: app) ? app : nil) else { return }

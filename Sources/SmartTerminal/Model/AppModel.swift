@@ -69,6 +69,10 @@ final class AppModel {
     private var sidebarOpen: [UUID: Bool] = [:]
     private var sidebarDefault = UserDefaults.standard.bool(forKey: "sidebarOpen")
 
+    /// The remote host, the + menu (settings.json). Changed by `changeSettings` only.
+    var settings = LocalSettings()
+    var settingsPane = SettingsView.Pane.templates
+
     @ObservationIgnored let sessions = SessionRegistry()
     @ObservationIgnored let clipboard = ClipboardHistory()
     @ObservationIgnored let git = GitStatusStore()
@@ -95,6 +99,7 @@ final class AppModel {
         do {
             if let s = try LocalSettings.load(from: store.url.deletingLastPathComponent().appendingPathComponent("settings.json")) {
                 LocalSettings.current = s
+                settings = s
             }
         } catch { NSLog("settings.json can't be read, so no remote host: %@", String(describing: error)) }
         sessions.model = self
@@ -705,6 +710,13 @@ final class AppModel {
             tmuxAlive[tabID] = alive
             return alive
         }
+    }
+
+    /// Types a template's command into its new tab. The tab is on its way in, so no
+    /// Resume bar and no second start when it is shown.
+    func run(_ command: String, in tabID: UUID, cwd: String?) {
+        resumeLaunched.insert(tabID)
+        sessions.session(for: tabID, cwd: cwd).view.send(txt: command + "\r")
     }
 
     func resumeAgent(_ tabID: UUID) {

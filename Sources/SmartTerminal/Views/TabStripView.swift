@@ -56,13 +56,13 @@ struct TabStripView: View {
                                         .padding(.leading, endsGroupBefore(tab, in: items) ? 10 : 0)
                                         .id(tab.id)
                                     if let g = tab.groupID, let group = window?.group(g), isLastOfGroup(tab, in: items) {
-                                        GroupNewTabButton(group: group) { model.newTab(inGroup: g) }
+                                        GroupNewTabButton(group: group, model: model, windowID: windowID)
                                     }
                                 }
                             }
-                            // Follows the last tab; always opens an ungrouped tab at the end.
+                            // Follows the last tab; its menu always opens an ungrouped tab at the end.
                             // Groups have their own "+" after their last tab.
-                            NewTabButton { model.newTab(in: windowID, nextToActive: false) }
+                            NewTabButton(model: model, windowID: windowID)
                         }
                         .padding(.leading, 6)
                         .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .leading)
@@ -140,18 +140,18 @@ private func isLastOfGroup(_ tab: TerminalTab, in items: [StripItem]) -> Bool {
 /// Small "+" in the group's color after its last tab: adds a tab to that group.
 private struct GroupNewTabButton: View {
     let group: TabGroup
-    let action: () -> Void
+    let model: AppModel
+    let windowID: UUID
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
+        LaunchMenu(model: model, windowID: windowID, group: group.id) {
             Image(systemName: "plus")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(group.color.color)
                 .frame(width: 18, height: 18)
                 .background(RoundedRectangle(cornerRadius: 5).fill(group.color.color.opacity(hovering ? 0.2 : 0)))
         }
-        .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help(group.name.isEmpty ? "New Tab in Group" : "New Tab in \(group.name)")
         .frame(width: StripMetrics.groupNewTabButtonWidth)
@@ -159,17 +159,17 @@ private struct GroupNewTabButton: View {
 }
 
 private struct NewTabButton: View {
-    let action: () -> Void
+    let model: AppModel
+    let windowID: UUID
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
+        LaunchMenu(model: model, windowID: windowID, group: nil) {
             Image(systemName: "plus")
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 24, height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Color.primary.opacity(0.08) : .clear))
         }
-        .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .help("New Tab")
         .frame(width: StripMetrics.newTabButtonWidth)

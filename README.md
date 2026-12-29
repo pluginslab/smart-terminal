@@ -72,8 +72,8 @@ work in both.
 | Action | How |
 | --- | --- |
 | New tab (next to the current one, same group, same folder) | `⌘T` |
-| New tab in a group (at its end, in its last tab's folder) | `+` above the session list with the group selected, or the colored `+` after the group in the strip |
-| New tab at the end, ungrouped | `+` with *All Sessions* or *Ungrouped* selected, or at the end of the strip |
+| New tab in a group (at its end, in its last tab's folder) | `+` above the session list with the group selected, or the colored `+` after the group in the strip, then pick a [template](#templates) |
+| New tab at the end, ungrouped | `+` with *All Sessions* or *Ungrouped* selected, or at the end of the strip, then pick a template |
 | Rename a tab | double-click it, or `⌘⇧I`. Enter saves, Esc cancels, empty restores the automatic name |
 | Put the tab in a new group, or edit its group | `⌥⌘G`, or right-click → *Add Tab to New Group* |
 | Collapse or expand a group (strip) | click its chip, or `⌥⌘C` |
@@ -88,6 +88,21 @@ work in both.
 | Reopen a closed window (its tabs and groups) | `⌘⇧T` |
 | Resume every Claude and tmux session after a restart | *Shell → Resume All Sessions* |
 | Font size, clear, find | `⌘+` `⌘-` `⌘0`, `⌘K`, `⌘F` |
+
+#### Templates
+
+`+` shows a menu of templates: *Shell*, *Claude* and *Claude in tmux* to begin with. Make
+your own in **Settings → New Sessions** (`⌘,`). A template says:
+
+- where it runs: this Mac or the [remote host](#claude-code-tabs), in a tmux session (which
+  outlives the tab) or straight in the tab;
+- the session's name and folder: fixed, asked for, or taken from the current tab;
+- the command, with `{name}` for the session's name, and variables to set or remove;
+- for the host, ports to forward; and a check to make first, with a warning if it fails;
+- folders it never starts in.
+
+The app types the whole command into the tab, so nothing has to be installed on the host.
+Commands are for a POSIX shell (zsh, bash). Variables are saved as plain text.
 
 **Dragging in the strip.** Where you drop a tab decides its group, the same way Chrome does:
 
@@ -152,8 +167,8 @@ command never runs again by itself. If the connection drops (sleep, Wi-Fi, the h
 tab keeps it and offers **Reconnect** right away; *Dismiss* forgets it.
 
 **A remote host.** Smart Terminal can list all tmux sessions of one other machine beside
-this Mac's own, whoever started them. Describe it in `settings.json` in the
-[support folder](#configuration) and restart the app:
+this Mac's own, whoever started them. Set it in **Settings → Remote Host**, or in
+`settings.json` in the [support folder](#configuration) while the app isn't running:
 
 ```json
 {
