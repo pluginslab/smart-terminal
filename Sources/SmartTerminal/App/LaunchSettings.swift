@@ -161,8 +161,20 @@ private struct SessionTab: View {
                     }.fixedSize()
                 }
                 if template.folder == .fixed {
-                    SettingRow("Path", "With {name} in it, each session gets a folder of its own, made when needed.") {
-                        SettingField(text: $template.path, example: "~/work/{name}")
+                    SettingRow("Path", "With {name} in it, each session gets a folder of its own, made when needed."
+                               + (template.place == .host ? " Type it as it is on \(hostName ?? "the host")." : "")) {
+                        HStack(spacing: 8) {
+                            SettingField(text: $template.path, example: "~/work/{name}")
+                            // The panel can only show this Mac's folders.
+                            if template.place == .mac {
+                                Button("Choose…") {
+                                    FolderPanel.choose(from: template.path, on: NSApp.keyWindow) {
+                                        template.path = LaunchTemplate.path(template.path, movedTo: $0)
+                                    }
+                                }
+                                .fixedSize()
+                            }
+                        }
                     }
                 }
             }

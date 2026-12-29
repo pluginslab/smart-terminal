@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.25.0] - 2026-12-29
+- Templates on this Mac: pick the folder in the standard macOS panel with Choose…, in Settings and when a template asks for it at the start. A `{name}` part of the path is kept. Folders on the remote host are still typed.
+
 ## [0.24.0] - 2026-12-29
 - Every + shows a menu of templates: Shell, Claude and Claude in tmux to begin with, and your own. A template says where a session runs (this Mac or the remote host), in tmux or straight in the tab, its name and folder, Claude Code or a command, environment variables to set or remove, ports to forward, a check to make first, and folders it never starts in. Edit them in Settings (⌘,), which lists them beside Remote Host and Appearance, explains each option, and shows how much of the context window is used before a conversation is summarized. ⌘T still opens a plain shell.
 - Templates for Claude Code set its model, effort, context window (the model's own or 200k), when it compacts (by itself, at a size, or never), prompt cache, permission prompts, and account (subscription, Google Vertex AI, or as set up there).

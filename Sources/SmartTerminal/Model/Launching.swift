@@ -12,7 +12,7 @@ extension AppModel {
         let asksName = template.tmux && template.sessionName == .ask, asksFolder = template.folder == .ask
         if asksName || asksFolder {
             guard let answer = Confirm.start(template, name: asksName ? "" : nil,
-                                             folder: asksFolder ? (template.place == .mac ? front : "~") : nil) else { return }
+                                             folder: asksFolder ? (template.place == .mac ? front ?? "~" : "~") : nil) else { return }
             name = answer.name
             if asksFolder { folder = answer.folder }
         }
